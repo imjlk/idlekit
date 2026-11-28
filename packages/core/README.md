@@ -85,6 +85,21 @@ cohort size or unobserved retention. `assertCohortObservation` validates seriali
 See [the complete SDK example](https://github.com/imjlk/idlekit/blob/main/examples/telemetry/cohort-sdk.ts)
 and [the cohort export guide](https://github.com/imjlk/idlekit/blob/main/docs/player-telemetry.md).
 
+## Work that pays on completion
+
+Use `advanceTimedWork(state, from, to, hooks)` in a model's `evolve` for
+deliveries, crafting or expeditions. A start action pays its usual cost and saves
+a deadline in `state.vars`. The hooks read that deadline, accrue each intervening
+interval and apply a reward to the state at completion. A deadline equal to the
+end of a tick pays on that tick. An overdue job pays at the beginning of the
+resumed interval. The completion callback clears the slot or schedules a later
+deadline, so one coarse tick can finish several stages.
+
+Keep the deadline and payload in the saved state. Choose the same clock for the
+deadline and the interval. For work that pauses offline, advance it only while
+active and use an active-play clock. Use the normal wallet income hook or the
+interval callback for a given income stream so it is credited once.
+
 ## Game-specific offline settlement
 
 `simulateSessionPattern({ scenario, pattern, prepareOffline })` optionally calls a synchronous
