@@ -69,16 +69,16 @@
     "contracts:check": "bun --preload @ttsc/unplugin/bun-register tools/contracts-check.ts"
   },
   "devDependencies": {
-    "@babel/parser": "8.0.7",
-    "@babel/types": "8.0.6",
+    "@babel/parser": "8.1.3",
+    "@babel/types": "8.1.3",
     "@idlekit/core": "workspace:*",
     "@idlekit/money": "workspace:*",
     "@ttsc/evidence": "0.34.3",
     "@ttsc/graph": "0.34.3",
     "@ttsc/lint": "0.34.3",
     "@ttsc/unplugin": "0.34.3",
-    "@types/bun": "^1.4.2",
-    "@types/node": "^26.6.4",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.11",
     "ttsc": "0.34.3",
     "typescript": "7.0.2",
     "typia": "15.2.2"
