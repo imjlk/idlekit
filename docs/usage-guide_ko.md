@@ -220,6 +220,8 @@ bun run --cwd packages/cli dev -- replay verify ../../tmp/sim.artifact.json --fo
 
 `simulateSessionPattern`은 선택적인 `prepareOffline` 콜백도 받습니다. 비어 있지 않은 부재마다 그 gap의 reward tick 전에 한 번 동기적으로 호출되며, `ctx`, `model`, 상태 스냅샷, `seconds`, `wallStartT`, `wallEndT`, 현재 policy 스냅샷을 받습니다. 그 gap에만 적용할 `model`, `stepSec`, cap/decay `policy`를 돌려줄 수 있습니다. policy로 `{}`를 주면 cap과 decay가 모두 빠지고, action policy는 `scenario.run.offline.actions`에 남습니다. reward tick, goal, until 검사, 벽시계와 보상 시간 계산은 SDK가 그대로 수행하므로 지급 시간과 손실 시간은 준비된 policy를 따릅니다. 시나리오 JSON 필드가 아닌 SDK 콜백입니다. 한 tick 정산 패턴은 [Game-specific offline settlement](../packages/core/README.md#game-specific-offline-settlement)를 참고합니다.
 
+콜백의 `nextActiveBlock`은 다음 접속 일정을 담고, 마지막 부재 구간에서는 `null`입니다. 목표 달성이나 `until` 조건으로 예정된 접속 전에 실행이 끝날 수 있습니다. 실제 복귀 횟수는 `session.segments`에서 오프라인 구간 직후에 플레이 시간이 0보다 큰 활성 구간이 몇 번 나오는지 세면 됩니다. 활성 이용자 하루당 매출을 구할 때는 플레이한 날짜마다 한 번씩 집계하는 `summary.activeDays`를 사용합니다. 예제에서는 부재를 두 번 정산하고 실제 복귀를 한 번 기록합니다. [실행 가능한 SDK 예제](../examples/session/offline-preparation.ts)
+
 또한 `run.id`, `run.seed`, `run.generatedAt`, `summaries.eventLog/offline`가 표준 관측 필드로 포함됩니다.
 JSON 출력에는 `_meta`가 추가되어 `cliVersion/gitSha/scenarioHash`를 함께 기록합니다.
 

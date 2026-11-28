@@ -85,6 +85,21 @@ cohort size or unobserved retention. `assertCohortObservation` validates seriali
 See [the complete SDK example](https://github.com/imjlk/idlekit/blob/main/examples/telemetry/cohort-sdk.ts)
 and [the cohort export guide](https://github.com/imjlk/idlekit/blob/main/docs/player-telemetry.md).
 
+## Work that pays on completion
+
+Use `advanceTimedWork(state, from, to, hooks)` in a model's `evolve` for
+deliveries, crafting or expeditions. A start action pays its usual cost and saves
+a deadline in `state.vars`. The hooks read that deadline, accrue each intervening
+interval and apply a reward to the state at completion. A deadline equal to the
+end of a tick pays on that tick. An overdue job pays at the beginning of the
+resumed interval. The completion callback clears the slot or schedules a later
+deadline, so one coarse tick can finish several stages.
+
+Keep the deadline and payload in the saved state. Choose the same clock for the
+deadline and the interval. For work that pauses offline, advance it only while
+active and use an active-play clock. Use the normal wallet income hook or the
+interval callback for a given income stream so it is credited once.
+
 ## Game-specific offline settlement
 
 `simulateSessionPattern({ scenario, pattern, prepareOffline })` optionally calls a synchronous
@@ -92,6 +107,22 @@ and [the cohort export guide](https://github.com/imjlk/idlekit/blob/main/docs/pl
 `seconds`, `wallStartT`, `wallEndT` and the current policy snapshot. Numeric prototypes are
 preserved in the snapshots; treat the shared engine, context and model as immutable.
 Use the explicit wall timestamps for expiry checks after earlier capped gaps.
+
+`nextActiveBlock` is a snapshot of the scheduled block that follows this absence. It is
+`null` for the final gap up to the simulation horizon. Use it to select a return-only
+settlement policy. A goal or `until` can stop before that scheduled return. Count observed
+returns from an offline segment followed by an active segment in the completed run.
+
+`session.summary.activeDays` counts days with positive simulated play, measured from
+the start of the schedule. Use it as the denominator for revenue per active player-day.
+Multiple visits in one day count once. A visit from 23:59 to 00:00 counts one day.
+A visit with active ticks on both sides of midnight counts both days. When
+`maxSteps` cuts a visit short, only the portion that was simulated contributes.
+
+Use `simulateMonteCarlo({ scenario, draws, seed, sessionPattern, createOfflinePreparer, metrics })`
+to run the same policy across seeds. The factory receives the fresh scenario, draw index
+and derived seed once per draw. Keep counters such as a daily claim allowance in the
+returned callback's closure. This keeps one draw's claims independent of the next draw.
 
 Return any of `model`, `stepSec` and `policy`. They apply only to this gap; omission inherits
 the scenario setting. `policy` replaces cap/decay, so `{}` removes both. The session's action

@@ -106,6 +106,7 @@ describe("CLI golden outputs", () => {
     ]);
 
     expect(out.design?.sessionPattern?.id).toBe("short-bursts");
+    expect(out.session?.activeDays).toBe(1);
     expect(out.session?.activeBlocks).toBeDefined();
     expect(out.session?.budgetStops).toBe(0);
     expect(out.growth?.segments).toBeDefined();
@@ -131,6 +132,7 @@ describe("CLI golden outputs", () => {
     ]);
 
     expect(out.stdout).toContain("# Experience Report");
+    expect(out.stdout).toContain("Simulated play on");
     expect(out.stdout).toContain("## Perceived Progression");
     expect(out.stdout).toContain("## Milestones");
   });

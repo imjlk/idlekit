@@ -108,6 +108,8 @@ For `simulateSessionPattern`, use `summary.elapsedSec` for wall time, `summary.a
 
 `simulateSessionPattern` also takes an optional `prepareOffline` callback. It runs synchronously once per nonempty absence, before that gap's reward ticks, with `ctx`, `model`, a state snapshot, `seconds`, `wallStartT`, `wallEndT`, and the current policy snapshot. It may return a `model`, `stepSec`, or cap/decay `policy` for that gap only; `{}` as the policy removes cap and decay, and the action policy stays in `scenario.run.offline.actions`. The SDK still runs the reward ticks, goals, until checks, and wall and reward accounting, so credited and lost seconds follow the prepared policy. It is an SDK callback, not a scenario JSON field. See [Game-specific offline settlement](../packages/core/README.md#game-specific-offline-settlement) for the one-tick settlement pattern.
 
+The callback also receives `nextActiveBlock`, the next scheduled visit or `null` for the final absence. A goal or `until` can end the run before a scheduled visit. To count actual returns, count active segments with positive duration immediately following an offline segment in `session.segments`. For revenue per active player-day, `summary.activeDays` counts each schedule day with simulated play once. The example settles two absences and records one return. [Runnable SDK example](../examples/session/offline-preparation.ts)
+
 Recommended interactive order:
 
 1. `idk init scenario --wizard`

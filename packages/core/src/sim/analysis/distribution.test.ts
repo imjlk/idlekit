@@ -269,7 +269,7 @@ export function fixesQuantileRanksAndKeys(): void {
  * @evidence ../monteCarlo.ts#monteCarloDrawBudget Reads the finite draw bound.
  * @evidenceReview ../monteCarlo.ts#monteCarloDrawBudget #f92dee6 The declaration is finite-integer-draws.
  * @evidence ../monteCarlo.ts#simulateMonteCarlo Runs fresh draws and compares their logical seeds.
- * @evidenceReview ../monteCarlo.ts#simulateMonteCarlo #3487593 The function validates the draw request, binds a run factory, opens a fresh scenario per logical draw seed, and releases the binding without masking a draw failure.
+ * @evidenceReview ../monteCarlo.ts#simulateMonteCarlo #f135c15 Each logical seed gets a fresh scenario. A session draw can also create its own offline preparer after isolation; these metrics use the default policy. The binding is released even when a draw fails.
  * @evidence ../monteCarlo.ts#assertMonteCarloDrawRequest Rejects NaN and Infinity draws, seeds, and budgets.
  * @evidenceReview ../monteCarlo.ts#assertMonteCarloDrawRequest #30c61b4 The function floors finite draws to at least 1 and rejects a nonfinite seed or a budget below the draws.
  * @evidence ../random.ts#mulberry32 Replays one stream from one seed.

@@ -97,6 +97,8 @@ export type SessionRunResult<N, U extends string, Vars> = Readonly<{
   segments: readonly SessionSegment<N, U, Vars>[];
   summary: Readonly<{
     days: number;
+    /** Distinct schedule-relative days containing stepped active time. */
+    activeDays: number;
     activeBlocks: number;
     /** Active reward seconds. Equal to `activeSec`. */
     totalActiveSec: number;
@@ -288,6 +290,8 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
   let offlineElapsedSec = 0;
   let offlineCreditedSec = 0;
   let lostRewardSec = 0;
+  let activeDays = 0;
+  let countedDayEnd = 0;
   let activeBlocks = 0;
   let budgetStops = 0;
   let stopReason: SessionStopReason = "horizon";
@@ -359,13 +363,13 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     return undefined;
   };
 
-  const appendOffline = (wallEnd: number, day: number) => {
+  const appendOffline = (wallEnd: number, day: number, nextActiveBlock: SessionOffsetBlock | null) => {
     if (stopReason !== "horizon" || !(wallT < wallEnd)) return;
     const requested = wallEnd - wallT;
     const wallStart = wallT;
     let segment = segmentScenario(wallStart, wallEnd);
     const prepared = prepareOfflineSegment({ scenario: segment, state, seconds: requested,
-      wallStartT: wallStart, wallEndT: wallEnd, prepare: args.prepareOffline });
+      wallStartT: wallStart, wallEndT: wallEnd, nextActiveBlock, prepare: args.prepareOffline });
     if (prepared.model !== segment.model) {
       // A replacement declares its own clock needs; the active model's declaration must not leak.
       const { clocks: _clocks, ...ctx } = segment.ctx;
@@ -435,7 +439,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
   for (const block of blocks) {
     if (stopReason !== "horizon") break;
     const scheduledStart = startT + block.day * 86400 + block.startOffsetSec;
-    appendOffline(scheduledStart, block.day);
+    appendOffline(scheduledStart, block.day, block);
     if (stopReason !== "horizon") break;
 
     const wallStart = wallT;
@@ -458,6 +462,14 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     // Tick seconds, not the t difference, which rounds at a large state.t.
     const simulated = runElapsedSec(activeRun);
     activeSec += simulated;
+    if (simulated > 0) {
+      // Blocks are ordered. Count the covered days in [start, stepped end) once across visits.
+      const firstDay = block.day + Math.floor(block.startOffsetSec / 86400);
+      const startInDay = block.startOffsetSec % 86400;
+      const endDay = firstDay + Math.ceil((startInDay + Math.min(simulated, block.durationSec)) / 86400);
+      activeDays += endDay - Math.max(firstDay, countedDayEnd);
+      countedDayEnd = endDay;
+    }
     activeBlocks += 1;
     if (activeRun.stop?.reason === "budget") budgetStops += 1;
     retainRun(activeRun);
@@ -505,7 +517,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
   }
 
   if (stopReason === "horizon") {
-    appendOffline(startT + horizonSec, Math.floor((wallT - startT) / 86400));
+    appendOffline(startT + horizonSec, Math.floor((wallT - startT) / 86400), null);
   }
 
   const merged = mergeObservations(segmentObservations);
@@ -559,6 +571,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     segments,
     summary: {
       days: args.pattern.days,
+      activeDays,
       activeBlocks,
       totalActiveSec: activeSec,
       totalOfflineSec: offlineCreditedSec,
