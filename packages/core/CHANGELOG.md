@@ -4,15 +4,15 @@
 
 ### Minor changes
 
-- [12f1dca](https://github.com/imjlk/idlekit/commit/12f1dca208ab127dcafad72f924b08cb99adce66) Expose the next scheduled active block during offline preparation and support a fresh offline preparation callback for each Monte Carlo session draw.
-  
-  Report the number of days with simulated play in the session summary and the CLI experience report. Repeated visits, midnight crossings, early stops and step budgets are accounted for.
-  
-  Add `advanceTimedWork` for model-owned jobs that charge on start and pay on completion. Accrual is split at each deadline, including follow-up work inside a coarse tick. — Thanks imjlk!
+- [12f1dca](https://github.com/imjlk/idlekit/commit/12f1dca208ab127dcafad72f924b08cb99adce66) `simulateSessionPattern` passes the next scheduled play block to `prepareOffline` as `nextActiveBlock`. With `createOfflinePreparer`, each Monte Carlo draw can use its own callback.
+
+  `session.summary.activeDays` counts days with simulated play. Multiple visits on one day count once. A visit that crosses midnight counts both days if play occurs on each side.
+
+  Add `advanceTimedWork` for model-owned jobs that charge on start and pay on completion. It splits accrual at each deadline, including follow-up jobs that finish within the same tick. — Thanks imjlk!
 
 ### Patch changes
 
-- [5935aad](https://github.com/imjlk/idlekit/commit/5935aad72023698fc518992723d3e789fea23d93) Update the schema validator to Zod 4.6.7 and the CLI prompts to Clack 1.9.0. — Thanks imjlk!
+- [5935aad](https://github.com/imjlk/idlekit/commit/5935aad72023698fc518992723d3e789fea23d93) Update the schema validator to Zod 4.6.7. — Thanks imjlk!
 - [f0cd2ad](https://github.com/imjlk/idlekit/commit/f0cd2ad9f689270e6a8ed46c12c6e3b0ec42c51a) Size retention experiments using signed treatment assumptions and the most demanding equal-allocation budget. Explicit directionless MDEs conservatively cover both feasible directions. — Thanks @imjlk!
 
 ## 0.8.0 — 2026-11-05
