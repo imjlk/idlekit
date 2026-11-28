@@ -36,10 +36,10 @@ const ci = workflows["ci.yml"].jobs;
 const release = workflows["release.yml"].jobs;
 
 /** sampo CLI release -> the sampo-core it is built on (crates.io dependency metadata). */
-const SAMPO_CORE_BY_CLI: Record<string, string> = { "0.23.0": "0.19.0" };
+const SAMPO_CORE_BY_CLI: Record<string, string> = { "0.24.1": "0.20.1" };
 /** Pinned sampo-github-action commit -> the versions in its crates/sampo-github-action/Cargo.toml. */
 const SAMPO_ACTION_VERSIONS: Record<string, string> = {
-  dc6c961af6a324651a92c419a49291246bdd0151: "action 0.21.0, core 0.19.0",
+  dc653d6ac85c45f139b0af898fb2dd1507f3fcd8: "action 0.22.1, core 0.20.1",
 };
 const SAMPO_ACTION = /^bruits\/sampo\/crates\/sampo-github-action@[0-9a-f]{40}$/;
 const PINNED_BINSTALL = "./.github/actions/cargo-binstall";

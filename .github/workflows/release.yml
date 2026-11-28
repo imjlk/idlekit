@@ -70,7 +70,7 @@ jobs:
       # release is nonpublishing; auto can publish. CI's changesets job dry-runs this same action.
       - name: Prepare versions and changelogs
         if: steps.changesets.outputs.pending == 'true'
-        uses: bruits/sampo/crates/sampo-github-action@dc6c961af6a324651a92c419a49291246bdd0151 # action 0.21.0, core 0.19.0
+        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
         with:
           command: release
         env:
@@ -206,9 +206,9 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
-      # sampo 0.23.0 is built on sampo-core 0.19.0, the core in the pinned Sampo action.
+      # sampo 0.24.1 is built on sampo-core 0.20.1, the core in the pinned Sampo action.
       - name: Install pinned publish tools
-        run: npm install -g npm@12.2.0 sampo@0.23.0
+        run: npm install -g npm@12.2.0 sampo@0.24.1
 
       - name: Install pinned cargo-binstall
         uses: ./.github/actions/cargo-binstall
@@ -248,8 +248,8 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$SELECTED_SHA" ]]
           [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$SELECTED_SHA" ]]
 
-      # Sampo's npm adapter selects bun publish when it sees bun.lock. npm supports
-      # trusted publishing; hide only the selector after validation, then restore it.
+      # Keep local dry runs and Trusted Publishing on the same npm packaging path.
+      # Without the Bun lockfile, Sampo selects npm for these package manifests.
       - name: Select npm for trusted publishing
         shell: bash
         run: |
@@ -262,7 +262,7 @@ jobs:
         run: bun tools/package-manifest.ts hold
 
       - name: Publish merged versions
-        uses: bruits/sampo/crates/sampo-github-action@dc6c961af6a324651a92c419a49291246bdd0151 # action 0.21.0, core 0.19.0
+        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
         with:
           command: publish
           create-github-release: "true"
