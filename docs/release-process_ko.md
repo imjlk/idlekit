@@ -124,13 +124,13 @@ PR을 자동 머지하지 않습니다. `GITHUB_TOKEN`으로 push한 브랜치�
 워크플로가 따로 수행합니다. `auto`는 배포로 이어질 수 있어 사용하지 않습니다.
 준비 job에는 npm 인증 정보와 OIDC 권한을 주지 않습니다.
 
-CI의 `changesets` job은 모든 pull request와 push에서 같은 고정 action(action 0.21.0,
-sampo-core 0.19.0)을 `release`, `dry-run: true`로 실행합니다. Sampo는 dry-run에서 멈추기 전에
+CI의 `changesets` job은 모든 pull request와 push에서 같은 고정 action(action 0.22.1,
+sampo-core 0.20.1)을 `release`, `dry-run: true`로 실행합니다. Sampo는 dry-run에서 멈추기 전에
 보류 중인 changeset을 모두 해석하므로, `.sampo/config.toml`에 `changesets.tags` 없이 쓴
-`minor (Added)`처럼 prepare job이 거부할 changeset은 다음 Release 실행이 아니라 PR에서 실패합니다.
-publish job은 `publish:gate`의 `release:plan` 단계를 위해 같은 sampo-core 0.19.0으로 빌드된
-`sampo@0.23.0` CLI를 설치합니다. 로컬 `bun run release:plan`도 이 CLI 버전을 사용합니다. 더 오래된
-CLI는 action과 다른 판정을 할 수 있습니다. CLI pin과 action core가 어긋나면
+`minor (Added)`처럼 prepare job이 거부할 changeset은 PR 검사에서 실패합니다.
+publish job은 `publish:gate`의 `release:plan` 단계를 위해 같은 sampo-core 0.20.1로 빌드된
+`sampo@0.24.1` CLI를 설치합니다. 로컬에서도 이 버전으로 `bun run release:plan`을 실행하면
+CI와 같은 규칙으로 changeset을 검증합니다. CLI pin과 action core가 어긋나면
 `tools/ci-workflow.test.ts`가 실패합니다.
 
 릴리즈 PR을 머지하면 배포됩니다. `main`에 push될 때마다 `plan` job
@@ -180,11 +180,11 @@ publish job은 같은 커밋에서 CI가 이미 실행한 검사를 반복하지
 확인하고, 현재 버전을 npm에서 설치해
 `idk --version`을 확인합니다.
 
-Sampo는 `bun.lock`이 있으면 `bun publish`를 선택합니다. 마지막 커밋 확인 뒤
-잠금파일을 checkout 밖으로 잠시 옮겨, Trusted Publishing을 지원하는 `npm publish`를
-선택하게 합니다. 성공하거나 실패한 뒤에는 `always()` 단계에서 원본 바이트를 복원합니다.
-로컬 `release:publish` 명령도 잠금파일 보존 헬퍼를 사용합니다. 준비와 빌드·설치 검증은
-커밋된 잠금파일을 그대로 사용합니다.
+`bun.lock`이 있고 npm Trusted Publishing을 사용할 수 있으면 Sampo는 Bun으로 패키지를 묶고
+npm으로 배포할 수 있습니다. IdleKit은 CI와 로컬 모의 배포에서 패키징과 배포에 모두 npm을
+사용합니다. publish job은 마지막 커밋을 확인한 뒤 이 경로를 선택하기 위해 `bun.lock`을
+checkout 밖으로 옮깁니다. 성공하거나 실패한 뒤에는 `always()` 단계에서 원본 바이트를
+복원합니다. 로컬 `release:publish` 명령도 잠금파일을 잠시 옮겼다가 복원합니다.
 배포가 성공하면 Sampo가 버전 태그와 GitHub 릴리즈를 생성합니다.
 
 저장소 Settings → Actions → General에서 GitHub Actions의 PR 생성을 허용해야 합니다.
