@@ -1,4 +1,4 @@
-import { simulateSessionPattern, type SessionPatternSpec, type SessionRunResult } from "./session";
+import { simulateSessionPattern, type SessionOfflinePreparer, type SessionPatternSpec, type SessionRunResult } from "./session";
 import { runScenario } from "./simulator";
 import { createRunFactory, type RunBindOptions, type RunFactoryDeps } from "./runFactory";
 import type { CompiledScenario, RunResult } from "./types";
@@ -48,6 +48,12 @@ export type MonteCarloOptions<N, U extends string, Vars, T> = Readonly<{
   draws: number;
   seed: number;
   sessionPattern?: SessionPatternSpec;
+  /** Called with the fresh scenario once per session draw, so per-return counters can be local to that draw. */
+  createOfflinePreparer?: (draw: Readonly<{
+    scenario: CompiledScenario<N, U, Vars>;
+    drawIndex: number;
+    seed: number;
+  }>) => SessionOfflinePreparer<N, U, Vars>;
   metrics: MonteCarloMetricEvaluator<N, U, Vars, T>;
   /** Upper bound on the floored draw count. Non-finite values throw. */
   budget?: number;
@@ -75,6 +81,9 @@ export function simulateMonteCarlo<N, U extends string, Vars, T>(
   args: MonteCarloOptions<N, U, Vars, T>,
 ): MonteCarloSummary<T> {
   const draws = assertMonteCarloDrawRequest(args.draws, args.seed, args.budget);
+  if (args.createOfflinePreparer !== undefined && (!args.sessionPattern || typeof args.createOfflinePreparer !== "function")) {
+    throw new MonteCarloRejected("createOfflinePreparer requires a function and a sessionPattern");
+  }
   const results: Array<{ drawIndex: number; seed: number; metrics: T }> = [];
   const binding = createRunFactory(args.registries).bind(args.scenario, args.isolation);
 
@@ -85,10 +94,15 @@ export function simulateMonteCarlo<N, U extends string, Vars, T>(
       const scenario = binding.fresh({ trialId: logicalDrawId(drawIndex), seed }).scenario;
 
       if (args.sessionPattern) {
+        const prepareOffline = args.createOfflinePreparer?.({ scenario, drawIndex, seed });
+        if (args.createOfflinePreparer && typeof prepareOffline !== "function") {
+          throw new MonteCarloRejected("createOfflinePreparer must return a synchronous preparation function");
+        }
         const session = simulateSessionPattern({
           scenario,
           pattern: args.sessionPattern,
           seed,
+          prepareOffline,
         });
         results.push({
           drawIndex,

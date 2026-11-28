@@ -22,6 +22,25 @@ const pattern = { id: "twice-daily" as const, days: 1, schedule: [
   { day: 0, startOffsetSec: 10, durationSec: 1 },
 ] };
 
+test("preparation distinguishes the next scheduled block from the trailing horizon", () => {
+  const scenario = fixture(createNumberEngine());
+  const schedule = [
+    { day: 0, startOffsetSec: 4, durationSec: 2 },
+    { day: 0, startOffsetSec: 6, durationSec: 1 },
+    { day: 0, startOffsetSec: 15, durationSec: 1 },
+  ];
+  const ends: Array<number | null> = [];
+  simulateSessionPattern({
+    scenario: { ...scenario, initial: { ...scenario.initial, t: 100 } }, pattern: { ...pattern, schedule },
+    prepareOffline: ({ nextActiveBlock }) => {
+      ends.push(nextActiveBlock ? nextActiveBlock.startOffsetSec : null);
+      if (nextActiveBlock) expect(nextActiveBlock).not.toBe(schedule.find(b => b.startOffsetSec === nextActiveBlock.startOffsetSec));
+      return { policy: { maxSec: 1 } };
+    },
+  });
+  expect(ends).toEqual([4, 15, null]);
+});
+
 function checkAtomicPreparation<N>(E: Engine<N>) {
   const scenario = fixture(E);
   const before = JSON.stringify(scenario.initial);

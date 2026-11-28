@@ -359,13 +359,13 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     return undefined;
   };
 
-  const appendOffline = (wallEnd: number, day: number) => {
+  const appendOffline = (wallEnd: number, day: number, nextActiveBlock: SessionOffsetBlock | null) => {
     if (stopReason !== "horizon" || !(wallT < wallEnd)) return;
     const requested = wallEnd - wallT;
     const wallStart = wallT;
     let segment = segmentScenario(wallStart, wallEnd);
     const prepared = prepareOfflineSegment({ scenario: segment, state, seconds: requested,
-      wallStartT: wallStart, wallEndT: wallEnd, prepare: args.prepareOffline });
+      wallStartT: wallStart, wallEndT: wallEnd, nextActiveBlock, prepare: args.prepareOffline });
     if (prepared.model !== segment.model) {
       // A replacement declares its own clock needs; the active model's declaration must not leak.
       const { clocks: _clocks, ...ctx } = segment.ctx;
@@ -435,7 +435,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
   for (const block of blocks) {
     if (stopReason !== "horizon") break;
     const scheduledStart = startT + block.day * 86400 + block.startOffsetSec;
-    appendOffline(scheduledStart, block.day);
+    appendOffline(scheduledStart, block.day, block);
     if (stopReason !== "horizon") break;
 
     const wallStart = wallT;
@@ -505,7 +505,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
   }
 
   if (stopReason === "horizon") {
-    appendOffline(startT + horizonSec, Math.floor((wallT - startT) / 86400));
+    appendOffline(startT + horizonSec, Math.floor((wallT - startT) / 86400), null);
   }
 
   const merged = mergeObservations(segmentObservations);

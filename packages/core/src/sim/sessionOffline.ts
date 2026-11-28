@@ -1,5 +1,6 @@
 import type { OfflinePolicy } from "../scenario/offlinePolicy";
 import { deepClonePreservingPrototype } from "../utils/deepClone";
+import type { SessionOffsetBlock } from "./session";
 import type { CompiledScenario, Model, SimContext, SimState } from "./types";
 
 /** A segment credit policy. The session's action policy remains in scenario.run.offline.actions. */
@@ -27,6 +28,8 @@ export type SessionOfflinePreparer<N, U extends string, Vars> = (args: Readonly<
   seconds: number;
   wallStartT: number;
   wallEndT: number;
+  /** Scheduled block after this absence, or null for the final gap. An early stop can still cut the gap short. */
+  nextActiveBlock: SessionOffsetBlock | null;
   policy?: OfflinePolicy;
 }>) => SessionOfflinePreparation<N, U, Vars>;
 
@@ -58,6 +61,7 @@ export function prepareOfflineSegment<N, U extends string, Vars>(args: {
   seconds: number;
   wallStartT: number;
   wallEndT: number;
+  nextActiveBlock: SessionOffsetBlock | null;
   prepare?: SessionOfflinePreparer<N, U, Vars>;
 }): Readonly<{ model: Model<N, U, Vars>; policy: OfflinePolicy | undefined; stepSec: number }> {
   const { scenario, prepare } = args;
@@ -66,6 +70,7 @@ export function prepareOfflineSegment<N, U extends string, Vars>(args: {
     ctx: scenario.ctx, model: scenario.model,
     state: deepClonePreservingPrototype(args.state),
     seconds: args.seconds, wallStartT: args.wallStartT, wallEndT: args.wallEndT,
+    nextActiveBlock: args.nextActiveBlock && { ...args.nextActiveBlock },
     ...(scenario.run.offline ? { policy: deepClonePreservingPrototype(scenario.run.offline) } : {}),
   });
   if (!prepared || typeof prepared !== "object" || Array.isArray(prepared) || "then" in prepared) {

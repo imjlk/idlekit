@@ -93,6 +93,16 @@ and [the cohort export guide](https://github.com/imjlk/idlekit/blob/main/docs/pl
 preserved in the snapshots; treat the shared engine, context and model as immutable.
 Use the explicit wall timestamps for expiry checks after earlier capped gaps.
 
+`nextActiveBlock` is a snapshot of the scheduled block that follows this absence. It is
+`null` for the final gap up to the simulation horizon. Use it to select a return-only
+settlement policy. A goal or `until` can stop before that scheduled return. Count observed
+returns from an offline segment followed by an active segment in the completed run.
+
+Use `simulateMonteCarlo({ scenario, draws, seed, sessionPattern, createOfflinePreparer, metrics })`
+to run the same policy across seeds. The factory receives the fresh scenario, draw index
+and derived seed once per draw. Keep counters such as a daily claim allowance in the
+returned callback's closure. This keeps one draw's claims independent of the next draw.
+
 Return any of `model`, `stepSec` and `policy`. They apply only to this gap; omission inherits
 the scenario setting. `policy` replaces cap/decay, so `{}` removes both. The session's action
 policy stays in `scenario.run.offline.actions`; a callback cannot override it. A replacement
