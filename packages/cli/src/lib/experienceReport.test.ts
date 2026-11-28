@@ -16,7 +16,7 @@ function snapshot(): ExperienceSnapshot {
       visibleChangeCount: 2, activeSeconds: 120,
     },
     session: {
-      pattern: { id: "always-on", days: 1 }, activeBlocks: 1, totalActiveSec: 120,
+      pattern: { id: "always-on", days: 1 }, activeDays: 1, activeBlocks: 1, totalActiveSec: 120,
       totalOfflineSec: 0, elapsedSec: 86400, horizonSec: 86400, activeSec: 120,
       offlineElapsedSec: 0, offlineCreditedSec: 0, lostRewardSec: 0, rewardSec: 120,
       budgetStops: 1, stopReason: "horizon",

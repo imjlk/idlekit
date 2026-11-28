@@ -49,6 +49,7 @@ export type ExperienceSnapshot = Readonly<{
   perceived: PerceivedProgressReport;
   session: Readonly<{
     pattern: SessionPatternSpec;
+    activeDays: number;
     activeBlocks: number;
     totalActiveSec: number;
     totalOfflineSec: number;
@@ -324,6 +325,7 @@ export function snapshotFromSession<N, U extends string, Vars>(args: {
     perceived,
     session: {
       pattern: args.session.pattern,
+      activeDays: args.session.summary.activeDays,
       activeBlocks: args.session.summary.activeBlocks,
       totalActiveSec: args.session.summary.totalActiveSec,
       totalOfflineSec: args.session.summary.totalOfflineSec,
@@ -561,7 +563,7 @@ export function summarizeComparableExperienceMetric<N, U extends string, Vars>(a
   registries?: RunFactoryDeps;
   isolation?: RunBindOptions;
 }): ExperienceNumericSummary & Readonly<{
-  sessions: readonly Pick<ExperienceSnapshot["session"], "horizonSec" | "activeSec" | "rewardSec" | "elapsedSec" | "budgetStops">[];
+  sessions: readonly Pick<ExperienceSnapshot["session"], "horizonSec" | "activeDays" | "activeSec" | "rewardSec" | "elapsedSec" | "budgetStops">[];
 }> {
   const fallbackValue = args.sessionPattern.days * 86400 + 1;
   const summary = simulateMonteCarlo({
@@ -577,6 +579,7 @@ export function summarizeComparableExperienceMetric<N, U extends string, Vars>(a
         value: comparableExperienceMetric({ snapshot, metric: args.metric, milestoneKey: args.milestoneKey, fallbackValue }) ?? fallbackValue,
         session: {
           horizonSec: snapshot.session.horizonSec,
+          activeDays: snapshot.session.activeDays,
           activeSec: snapshot.session.activeSec,
           rewardSec: snapshot.session.rewardSec,
           elapsedSec: snapshot.session.elapsedSec,
@@ -681,6 +684,7 @@ export function renderExperienceMarkdown(args: {
     `- Mode: ${args.mode}`,
     ...(args.mode === "monte-carlo" ? ["- Snapshot scope: one recorded session (end state, growth, milestones, and perceived progression)"] : []),
     `- Session pattern: \`${snapshot.session.pattern.id}\` for ${snapshot.session.pattern.days} day(s)`,
+    `- Simulated play on ${snapshot.session.activeDays} of ${snapshot.session.pattern.days} scheduled days`,
     `- Active blocks: ${snapshot.session.activeBlocks}${snapshot.session.budgetStops > 0 ? ` (${snapshot.session.budgetStops} cut short by maxSteps)` : ""}`,
     `- Active / offline: ${formatMetric(snapshot.session.totalActiveSec, 0)}s / ${formatMetric(snapshot.session.totalOfflineSec, 0)}s`,
     `- Wall elapsed / horizon: ${formatMetric(snapshot.session.elapsedSec, 0)}s / ${formatMetric(snapshot.session.horizonSec, 0)}s (${snapshot.session.stopReason})`,

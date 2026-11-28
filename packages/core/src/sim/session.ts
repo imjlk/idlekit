@@ -97,6 +97,8 @@ export type SessionRunResult<N, U extends string, Vars> = Readonly<{
   segments: readonly SessionSegment<N, U, Vars>[];
   summary: Readonly<{
     days: number;
+    /** Distinct schedule-relative days containing stepped active time. */
+    activeDays: number;
     activeBlocks: number;
     /** Active reward seconds. Equal to `activeSec`. */
     totalActiveSec: number;
@@ -288,6 +290,8 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
   let offlineElapsedSec = 0;
   let offlineCreditedSec = 0;
   let lostRewardSec = 0;
+  let activeDays = 0;
+  let countedDayEnd = 0;
   let activeBlocks = 0;
   let budgetStops = 0;
   let stopReason: SessionStopReason = "horizon";
@@ -458,6 +462,14 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     // Tick seconds, not the t difference, which rounds at a large state.t.
     const simulated = runElapsedSec(activeRun);
     activeSec += simulated;
+    if (simulated > 0) {
+      // Blocks are ordered. Count the covered days in [start, stepped end) once across visits.
+      const firstDay = block.day + Math.floor(block.startOffsetSec / 86400);
+      const startInDay = block.startOffsetSec % 86400;
+      const endDay = firstDay + Math.ceil((startInDay + Math.min(simulated, block.durationSec)) / 86400);
+      activeDays += endDay - Math.max(firstDay, countedDayEnd);
+      countedDayEnd = endDay;
+    }
     activeBlocks += 1;
     if (activeRun.stop?.reason === "budget") budgetStops += 1;
     retainRun(activeRun);
@@ -559,6 +571,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     segments,
     summary: {
       days: args.pattern.days,
+      activeDays,
       activeBlocks,
       totalActiveSec: activeSec,
       totalOfflineSec: offlineCreditedSec,

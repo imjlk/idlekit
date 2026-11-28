@@ -98,6 +98,12 @@ Use the explicit wall timestamps for expiry checks after earlier capped gaps.
 settlement policy. A goal or `until` can stop before that scheduled return. Count observed
 returns from an offline segment followed by an active segment in the completed run.
 
+`session.summary.activeDays` counts days with positive simulated play, measured from
+the start of the schedule. Use it as the denominator for revenue per active player-day.
+Multiple visits in one day count once. A visit from 23:59 to 00:00 counts one day.
+A visit with active ticks on both sides of midnight counts both days. When
+`maxSteps` cuts a visit short, only the portion that was simulated contributes.
+
 Use `simulateMonteCarlo({ scenario, draws, seed, sessionPattern, createOfflinePreparer, metrics })`
 to run the same policy across seeds. The factory receives the fresh scenario, draw index
 and derived seed once per draw. Keep counters such as a daily claim allowance in the
