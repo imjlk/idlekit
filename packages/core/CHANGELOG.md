@@ -1,5 +1,20 @@
 # @idlekit/core
 
+## 0.9.0 — 2026-11-28
+
+### Minor changes
+
+- [12f1dca](https://github.com/imjlk/idlekit/commit/12f1dca208ab127dcafad72f924b08cb99adce66) `simulateSessionPattern` passes the next scheduled play block to `prepareOffline` as `nextActiveBlock`. With `createOfflinePreparer`, each Monte Carlo draw can use its own callback.
+
+  `session.summary.activeDays` counts days with simulated play. Multiple visits on one day count once. A visit that crosses midnight counts both days if play occurs on each side.
+
+  Add `advanceTimedWork` for model-owned jobs that charge on start and pay on completion. It splits accrual at each deadline, including follow-up jobs that finish within the same tick. — Thanks imjlk!
+
+### Patch changes
+
+- [5935aad](https://github.com/imjlk/idlekit/commit/5935aad72023698fc518992723d3e789fea23d93) Update the schema validator to Zod 4.6.7. — Thanks imjlk!
+- [f0cd2ad](https://github.com/imjlk/idlekit/commit/f0cd2ad9f689270e6a8ed46c12c6e3b0ec42c51a) Size retention experiments using signed treatment assumptions and the most demanding equal-allocation budget. Explicit directionless MDEs conservatively cover both feasible directions. — Thanks @imjlk!
+
 ## 0.8.0 — 2026-11-05
 
 ### Minor changes
