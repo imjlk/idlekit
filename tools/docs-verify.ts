@@ -597,6 +597,14 @@ async function verifyPluginTrack(): Promise<void> {
 }
 
 async function verifyExperienceExamples(): Promise<void> {
+  const offline = asRecord(JSON.parse(runText(["bun", "examples/session/offline-preparation.ts"])) as JSONValue);
+  const gaps = offline.absences;
+  assert(Array.isArray(gaps) && gaps.length === 2 &&
+    asRecord(gaps[0]!).returnScheduled === true && asRecord(gaps[1]!).returnScheduled === false,
+    "only the first absence in the offline example should lead to a scheduled visit");
+  assert(offline.settlements === 2 && offline.returns === 1,
+    "two capped offline settlements should produce one observed return");
+
   const commands = await developmentExamples("examples/experience/README.md", "experience");
   const korean = await developmentExamples("examples/experience/README_ko.md", "experience");
   assert(commands.length === 3, "experience README must provide three runnable examples");
