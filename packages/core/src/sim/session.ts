@@ -42,6 +42,7 @@ export type SessionOffsetBlock = Readonly<{
 
 export type SessionPatternSpec = Readonly<{
   id: SessionPatternId;
+  /** Number of schedule-relative days, as a positive integer. */
   days: number;
   /** Opt-in offsets in seconds. Absent means the preset named by `id`. */
   schedule?: readonly SessionOffsetBlock[];
@@ -163,6 +164,8 @@ function buildBlocks(pattern: SessionPatternSpec): ActiveBlock[] {
         }
         break;
       }
+      default:
+        return [];
     }
   }
   return blocks.sort((a, b) => a.day * 86400 + a.startOffsetSec - (b.day * 86400 + b.startOffsetSec));
@@ -206,11 +209,6 @@ export function assertSessionSchedule(pattern: SessionPatternSpec): SessionOffse
   return ordered;
 }
 
-function blocksFor(pattern: SessionPatternSpec): ActiveBlock[] {
-  if (pattern.schedule) return assertSessionSchedule(pattern);
-  return buildBlocks(pattern);
-}
-
 /**
  * Active blocks for a preset or an explicit schedule. Wall time is day * 86400 + offset.
  *
@@ -218,11 +216,11 @@ function blocksFor(pattern: SessionPatternSpec): ActiveBlock[] {
  * @evidenceReview docs/requirements/active/reset-cycle-analysis.md#req-pr11-session-reset #0ea6f15 Re-read the section: a twice-daily day has active spans [0, 1800) and [43200, 45000), which are these blocks.
  */
 export function sessionActiveBlocks(pattern: SessionPatternSpec): readonly SessionOffsetBlock[] {
-  // A preset has no schedule to validate, so its day count is checked here. Zero days is not an empty session.
+  if (pattern.schedule) return assertSessionSchedule(pattern);
   if (!Number.isInteger(pattern.days) || pattern.days <= 0) {
     throw new Error("session days must be a positive integer");
   }
-  return blocksFor(pattern);
+  return buildBlocks(pattern);
 }
 
 function modelReadsClocks<N, U extends string, Vars>(scenario: CompiledScenario<N, U, Vars>): boolean {
@@ -253,7 +251,7 @@ function withClocks<N, U extends string, Vars>(
  * whose cap- and decay-adjusted reward reaches the stepped reward, not at the scheduled gap end.
  *
  * @evidence docs/requirements/active/session-clock.md#req-pr06-session-clock Schedules the next block on wall time and reports elapsed, credited, and active time separately.
- * @evidenceReview docs/requirements/active/session-clock.md#req-pr06-session-clock #8327a7b Re-read the section: prepareOffline runs through prepareOfflineSegment once per nonempty gap before applyOfflineSeconds, its model, stepSec and credit policy reach only that gap while the requested absence stays wallEnd minus the gap start, and credited and lost seconds come from the prepared policy; cap and decay do not pull the next active block forward, policy none does not call decide, until is read once per committed state on a copy of it, goals stop only once every goal is reached, a stop inside an offline gap ends that gap at the smallest absence whose cap- and decay-adjusted reward reaches the stepped reward, and maxSteps is a per-block budget counted in budgetStops, after which wall time still reaches the planned block end without crediting the rest as offline time.
+ * @evidenceReview docs/requirements/active/session-clock.md#req-pr06-session-clock #8327a7b Re-read the section: prepareOffline runs through prepareOfflineSegment once per nonempty gap before applyOfflineSeconds, its model, stepSec and credit policy reach only that gap while the requested absence is the difference between schedule offsets, and credited and lost seconds come from the prepared policy; cap and decay do not pull the next active block forward, policy none does not call decide, until is read once per committed state on a copy of it, goals stop only once every goal is reached, a stop inside an offline gap ends that gap at the smallest absence whose cap- and decay-adjusted reward reaches the stepped reward, and maxSteps is a per-block budget counted in budgetStops, after which wall time still reaches the planned block end without crediting the rest as offline time.
  */
 export function simulateSessionPattern<N, U extends string, Vars>(args: {
   scenario: CompiledScenario<N, U, Vars>;
@@ -285,7 +283,8 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
   const segmentObservations: RunObservation[] = [];
   let state = start;
   let lastResetT: number | undefined;
-  let wallT = startT;
+  // Schedule on relative seconds so rounding absolute timestamps cannot create or erase a gap.
+  let wallOffset = 0;
   let activeSec = 0;
   let offlineElapsedSec = 0;
   let offlineCreditedSec = 0;
@@ -363,10 +362,11 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     return undefined;
   };
 
-  const appendOffline = (wallEnd: number, day: number, nextActiveBlock: SessionOffsetBlock | null) => {
-    if (stopReason !== "horizon" || !(wallT < wallEnd)) return;
-    const requested = wallEnd - wallT;
-    const wallStart = wallT;
+  const appendOffline = (endOffset: number, day: number, nextActiveBlock: SessionOffsetBlock | null) => {
+    if (stopReason !== "horizon" || !(wallOffset < endOffset)) return;
+    const requested = endOffset - wallOffset;
+    const wallStart = startT + wallOffset;
+    const wallEnd = startT + endOffset;
     let segment = segmentScenario(wallStart, wallEnd);
     const prepared = prepareOfflineSegment({ scenario: segment, state, seconds: requested,
       wallStartT: wallStart, wallEndT: wallEnd, nextActiveBlock, prepare: args.prepareOffline });
@@ -397,7 +397,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     // or none at all, reports duration first. A gap that does not stop keeps its wall end.
     const reason = classify();
     const absence = reason ? offlineAbsenceForCredit(credited, requested, prepared.policy) : requested;
-    const gapEnd = wallStart + absence;
+    const gapEndOffset = absence === requested ? endOffset : wallOffset + absence;
     const effective =
       absence === requested ? offlineRun.offline.effectiveSec : resolveOfflineSeconds(absence, prepared.policy).effectiveSec;
     const lost = Math.max(0, absence - effective);
@@ -420,7 +420,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
       endT: offlineRun.end.t,
       durationSec: credited,
       wallStartT: wallStart,
-      wallEndT: gapEnd,
+      wallEndT: startT + gapEndOffset,
       clock: {
         elapsedSec: absence,
         creditedSec: credited,
@@ -431,19 +431,20 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
       run: offlineRun,
     });
     state = offlineRun.end;
-    wallT = gapEnd;
+    wallOffset = gapEndOffset;
     if (reason) stopReason = reason;
   };
 
-  const blocks = blocksFor(args.pattern);
+  const blocks = sessionActiveBlocks(args.pattern);
+  if (blocks.length === 0) throw new Error(`unknown session preset: ${args.pattern.id}`);
   for (const block of blocks) {
     if (stopReason !== "horizon") break;
-    const scheduledStart = startT + block.day * 86400 + block.startOffsetSec;
+    const scheduledStart = block.day * 86400 + block.startOffsetSec;
     appendOffline(scheduledStart, block.day, block);
     if (stopReason !== "horizon") break;
 
-    const wallStart = wallT;
-    const plannedEnd = wallStart + block.durationSec;
+    const wallStart = startT + scheduledStart;
+    const plannedEnd = startT + (scheduledStart + block.durationSec);
     const segment = segmentScenario(wallStart, plannedEnd);
     const activeRun = runScenario({
       ...segment,
@@ -490,9 +491,10 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
       });
     }
     segmentActionsDropped += activeRun.actionsLogMeta?.dropped ?? 0;
-    // A block cut by maxSteps still ends at its planned wall time. The player was
-    // present for the rest, so it is neither offline absence nor credited reward.
-    const wallEnd = activeRun.stop?.reason === "budget" ? plannedEnd : wallStart + simulated;
+    // Completed and budget-limited visits both occupy their full scheduled wall interval.
+    const runStop = activeRun.stop?.reason;
+    const wallDuration = runStop === "duration" || runStop === "budget" ? block.durationSec : simulated;
+    wallOffset = scheduledStart + wallDuration;
     segments.push({
       kind: "active",
       day: block.day,
@@ -500,9 +502,9 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
       endT: activeRun.end.t,
       durationSec: simulated,
       wallStartT: wallStart,
-      wallEndT: wallEnd,
+      wallEndT: startT + wallOffset,
       clock: {
-        elapsedSec: wallEnd - wallStart,
+        elapsedSec: wallDuration,
         creditedSec: simulated,
         activeSec: simulated,
         lostRewardSec: 0,
@@ -511,13 +513,12 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
       run: activeRun,
     });
     state = activeRun.end;
-    wallT = wallEnd;
     const reason = classify();
     if (reason) stopReason = reason;
   }
 
   if (stopReason === "horizon") {
-    appendOffline(startT + horizonSec, Math.floor((wallT - startT) / 86400), null);
+    appendOffline(horizonSec, Math.floor(wallOffset / 86400), null);
   }
 
   const merged = mergeObservations(segmentObservations);
@@ -575,7 +576,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
       activeBlocks,
       totalActiveSec: activeSec,
       totalOfflineSec: offlineCreditedSec,
-      elapsedSec: wallT - startT,
+      elapsedSec: wallOffset,
       horizonSec,
       activeSec,
       offlineElapsedSec,

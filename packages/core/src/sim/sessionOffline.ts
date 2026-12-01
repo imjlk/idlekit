@@ -25,6 +25,7 @@ export type SessionOfflinePreparer<N, U extends string, Vars> = (args: Readonly<
   ctx: SimContext<N, U, Vars>;
   model: Model<N, U, Vars>;
   state: SimState<N, U, Vars>;
+  /** Scheduled gap length. Absolute endpoints can round to the same timestamp at a large clock origin. */
   seconds: number;
   wallStartT: number;
   wallEndT: number;
