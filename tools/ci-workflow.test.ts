@@ -149,7 +149,11 @@ describe("CI and release workflow layout", () => {
     expect(install?.run).toContain("sha256sum -c -");
     expect(install?.run?.match(/sha256=[0-9a-f]{64} ;;/g)).toHaveLength(2);
     expect(sampoInstall?.if).toBe("inputs.sampo-github-action != ''");
-    expect(sampoInstall?.env).toMatchObject({ BINSTALL_STRATEGIES: "crate-meta-data", BINSTALL_DISABLE_TELEMETRY: "true" });
+    expect(sampoInstall?.env).toMatchObject({
+      BINSTALL_STRATEGIES: "crate-meta-data",
+      BINSTALL_DISABLE_TELEMETRY: "true",
+      GITHUB_TOKEN: "${{ github.token }}",
+    });
     expect(sampoInstall?.run).toContain('cargo-binstall --no-confirm --version "$SAMPO_ACTION_VERSION" sampo-github-action');
     expect(sampoInstall?.run).toContain("for attempt in 1 2 3");
   });

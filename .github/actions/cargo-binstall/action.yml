@@ -48,6 +48,9 @@ runs:
       shell: bash
       env:
         SAMPO_ACTION_VERSION: ${{ inputs.sampo-github-action }}
+        # Without a token cargo-binstall checks the release on api.github.com anonymously, from a
+        # runner IP that shares its rate limit; those checks are what time out (exit 94).
+        GITHUB_TOKEN: ${{ github.token }}
         BINSTALL_STRATEGIES: crate-meta-data
         BINSTALL_DISABLE_TELEMETRY: "true"
       run: |
