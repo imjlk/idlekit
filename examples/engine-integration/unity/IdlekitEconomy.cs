@@ -58,6 +58,9 @@ namespace Idlekit
         public double durationSec;
         public double initialWallet;
         public string initialWalletText;
+        public string initialWalletBucketText;
+        public string initialMaxMoneyEverText;
+        public string initialVarsJson;
         public double prestigeMultiplier = 1;
         // Empty for dotted keys, or "json-pointer" for JSON Pointer keys.
         public string parameterKeyFormat;
@@ -93,6 +96,9 @@ namespace Idlekit
         /// <summary>Overwrite this asset from exported JSON text.</summary>
         public void LoadJson(string json)
         {
+            initialWalletBucketText = string.Empty;
+            initialMaxMoneyEverText = string.Empty;
+            initialVarsJson = string.Empty;
             parameterKeyFormat = string.Empty;
             JsonUtility.FromJsonOverwrite(json, this);
         }

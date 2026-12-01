@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "idlekit/engine-params-v1",
   "title": "idlekit engine parameter export v1",
-  "description": "Engine-neutral parameter document written by `idk export engine --target generic`. Godot and Unity files are rendered from this document.",
+  "description": "Engine-neutral parameter document written by `idk export engine --target generic`. Extended exports use a distinct format identifier so earlier importers reject them before writing a scenario.",
   "type": "object",
   "additionalProperties": false,
   "if": {
@@ -13,15 +13,33 @@
     "properties": {
       "parameters": {
         "type": "array",
+        "if": { "contains": { "type": "object", "properties": { "key": { "const": "" } }, "required": ["key"] } },
+        "then": { "maxItems": 1 },
         "items": {
           "type": "object",
           "properties": {
-            "key": { "type": "string", "pattern": "^/(?:[^~]|~[01])*$" }
+            "key": { "type": "string", "pattern": "^(?:/(?:[^~]|~[01])*)?$" }
           }
         }
       }
     }
   },
+  "else": {
+    "properties": {
+      "parameters": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string", "minLength": 1 } } } }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "format": { "const": "idlekit.engine-params" } } },
+      "then": {
+        "properties": {
+          "parameterKeyFormat": false,
+          "initial": { "type": "object", "properties": { "walletBucket": false, "maxMoneyEver": false, "vars": { "type": "object" } } }
+        }
+      }
+    }
+  ],
   "required": [
     "format",
     "formatVersion",
@@ -51,8 +69,7 @@
       ],
       "properties": {
         "key": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "type": {
           "enum": [
@@ -187,7 +204,7 @@
   },
   "properties": {
     "format": {
-      "const": "idlekit.engine-params"
+      "enum": ["idlekit.engine-params", "idlekit.engine-params.extended"]
     },
     "formatVersion": {
       "const": 1
@@ -318,9 +335,9 @@
         "wallet": {
           "$ref": "#/$defs/decimal"
         },
-        "vars": {
-          "type": "object"
-        },
+        "walletBucket": { "$ref": "#/$defs/decimal" },
+        "maxMoneyEver": { "$ref": "#/$defs/decimal" },
+        "vars": {},
         "prestige": {
           "type": "object",
           "additionalProperties": false,
@@ -346,7 +363,7 @@
     },
     "parameterKeyFormat": {
       "const": "json-pointer",
-      "description": "When present, every parameter key is a non-root JSON Pointer relative to model.params. When omitted, keys use dotted paths."
+      "description": "Every marked key is a JSON Pointer relative to model.params. An empty pointer is the entire value and must be the only entry. Unmarked keys use dotted paths."
     },
     "parameters": {
       "type": "array",

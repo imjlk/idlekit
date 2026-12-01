@@ -70,7 +70,7 @@ idk import scenario levels.csv --mapping levels.mapping.json --out scenario.json
 idk validate scenario.json
 ```
 
-`idlekit.engine-params` 문서는 매핑 없이 import된다. 이것이 왕복 경로다. `export engine --target generic` 다음 `import scenario`가 모델, clock, policy, 초기 상태, strategy를 다시 만든다.
+`idlekit.engine-params`와 `idlekit.engine-params.extended`는 매핑 없이 가져올 수 있다. `export engine --target generic` 다음에 `import scenario`를 실행하면 모델, 시계, 정책, 초기 상태와 전략을 복원한다.
 
 ### 매핑 설정
 
@@ -201,6 +201,8 @@ JSON 보고서는 [schemas/runtime.verify.output.schema.json](./schemas/runtime.
 
 일반 `idlekit.engine-params` v1 파라미터는 배열·객체·null을 `type: "string"`, `encoding: "json"`으로 기록할 수 있다. 가져오기는 이 표시가 있는 값만 복원한다. `[1,2]` 같은 문자열은 그대로 읽는다. 예전 파일에 표시 없이 저장된 배열을 복원하려면 원본 시나리오에서 다시 내보낸다.
 
-문서에 `parameterKeyFormat: "json-pointer"`가 있으면 모든 파라미터 키에 적용된다. 예를 들어 `/prices/tier.one`은 이름이 `tier.one`인 속성을, `/prices/tier/one`은 중첩 속성을 가리킨다. Godot에서는 `parameter_key_format`, Unity JSON과 파라미터 CSV에서는 `parameterKeyFormat`으로 읽는다. 이 필드를 지원하는 CLI와 스키마로 파일을 연다. 표시가 없는 v1 파일은 슬래시로 시작하는 키도 점 표기법으로 읽는다. 예전 파일에서 경로가 중복되거나 한 값의 경로가 다른 값의 상위 경로이면 가져오기가 충돌을 알린다. 두 값을 복원하려면 원본 시나리오에서 다시 내보낸다. [JSON Pointer 문법](https://www.rfc-editor.org/rfc/rfc6901)
+지갑의 누적 잔액, 명시한 역대 최고 잔액, 객체 이외 형태의 초기 변수 또는 JSON Pointer 키를 보존해야 하면 `idlekit.engine-params.extended` 형식으로 내보낸다. 이 파일은 CLI 0.9.1 이상에서 읽는다. 이전 CLI는 시나리오를 쓰기 전에 이 형식을 거부한다. `initial.walletBucket`과 `initial.maxMoneyEver`는 시나리오의 금액 문자열을 그대로 보존한다.
+
+문서의 `parameterKeyFormat: "json-pointer"`는 모든 키에 적용된다. `/prices/tier.one`은 이름이 `tier.one`인 속성을, `/prices/tier/one`은 중첩 속성을 가리킨다. 단독으로 쓰인 빈 포인터는 플러그인 파라미터 전체가 스칼라·배열·null인 경우 그 값을 나타낸다. Godot에서는 `parameter_key_format`, Unity JSON과 파라미터 CSV에서는 `parameterKeyFormat`으로 읽는다. 표시가 없는 파일은 슬래시로 시작하는 키도 점 표기법으로 읽는다. 예전 파일에서 경로가 충돌한 값을 복원하려면 원본 시나리오에서 다시 내보낸다. [JSON Pointer 문법](https://www.rfc-editor.org/rfc/rfc6901)
 
 Godot JSON과 TRES는 표시된 값을 네이티브 배열·객체·null로 출력한다. Unity JSON은 `text`에 JSON을 보존하고 해당 파라미터에 `encoding`을 기록한다. 파라미터 CSV에는 구조화된 값이 있으면 `encoding` 열이, JSON Pointer 키를 쓰면 `parameterKeyFormat` 열이 추가된다. 일반 스칼라 표의 헤더는 `key,type,role,value`다. 자동 시나리오 가져오기는 일반 문서를 읽는다. 게임 코드는 모델에 맞게 구조화된 값을 처리한다.

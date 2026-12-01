@@ -2,4 +2,4 @@
 npm/@idlekit/cli: patch
 ---
 
-Preserve literal dots and empty property names in engine parameter exports and imports. Report conflicting paths in older files before writing the scenario.
+Preserve literal parameter names, plugin arrays and scalars, extra linear parameters, wallet buckets, and peak balances in engine exports and imports. Mark extended data so older CLIs decline it. Reject conflicting parameter paths and overlapping import destinations before writing output.

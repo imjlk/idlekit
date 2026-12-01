@@ -96,25 +96,48 @@ describe("idk export engine", () => {
 });
 
 describe("idk import scenario", () => {
+  it("checks scenario and report destinations before replacing either file", async () => {
+    const dir = await createTempDir("idk-import-destinations");
+    try {
+      const input = resolve(dir, "engine.json");
+      const report = resolve(dir, "report.json");
+      const document = await readText(resolve(EXAMPLE, "cafe.engine-params.json"));
+      await writeText(input, document);
+      await writeText(report, "previous report");
+      for (const out of [report, input]) {
+        runCliFailure(["import", "scenario", input, "--out", out, "--report-out", report]);
+        expect(await readText(report)).toBe("previous report");
+        expect(await readText(input)).toBe(document);
+      }
+    } finally {
+      await removePath(dir);
+    }
+  });
+
   it("round-trips literal and nested names and protects the output on a conflicting import", async () => {
     const dir = await createTempDir("idk-parameter-paths");
     try {
       const original = await readJson<Record<string, any>>("../../examples/tutorials/28-twin-currency-v1.json");
       original.model.params.prices = { "tier.one": 3, tier: { one: 5 } };
       original.model.params["display.name"] = "Twin Currency";
+      original.initial.wallet.bucket = "0.75";
+      original.initial.maxMoneyEver = "12345";
       const input = resolve(dir, "source.json");
       const engine = resolve(dir, "engine.json");
       const output = resolve(dir, "restored.json");
       await writeText(input, JSON.stringify(original));
       runCli(["export", "engine", input, "--out", engine]);
       const exported = await readJson<Record<string, any>>(engine);
+      expect(exported.format).toBe("idlekit.engine-params.extended");
       await expectSchema("engine-params.v1.schema.json", exported);
+      await expect(expectSchema("engine-params.v1.schema.json", { ...exported, format: "idlekit.engine-params" })).rejects.toThrow();
       const invalid = { ...exported, parameters: [{ key: "/rate~2", type: "integer", value: 1 }] };
       await expect(expectSchema("engine-params.v1.schema.json", invalid)).rejects.toThrow("pattern");
       runCli(["import", "scenario", engine, "--out", output]);
       expect(runCli(["validate", output]).stdout).toContain("OK");
       const restored = await readText(output);
       expect(JSON.parse(restored).model.params).toEqual(original.model.params);
+      expect(JSON.parse(restored).initial).toEqual(original.initial);
 
       delete exported.parameterKeyFormat;
       exported.parameters = [
@@ -125,6 +148,24 @@ describe("idk import scenario", () => {
       const failed = runCliFailure(["import", "scenario", engine, "--out", output]);
       expect(failed.stdout + failed.stderr).toContain("Conflicting engine parameter path: prices.tier.one");
       expect(await readText(output)).toBe(restored);
+    } finally {
+      await removePath(dir);
+    }
+  });
+
+  it("keeps extra linear parameters alongside the derived curves and defaults", async () => {
+    const dir = await createTempDir("idk-linear-extra-params");
+    try {
+      const original = await readJson<Record<string, any>>(SCENARIO);
+      Object.assign(original.model.params, { "display.name": "Cafe", tiers: { high: 2 } });
+      const input = resolve(dir, "source.json");
+      const engine = resolve(dir, "engine.json");
+      await writeText(input, JSON.stringify(original));
+      const exported = runCliJson(["export", "engine", input, "--levels", "1"]);
+      await expectSchema("engine-params.v1.schema.json", exported);
+      expect(exported.levels.rows[0].cost).toBe("12");
+      await writeText(engine, JSON.stringify(exported));
+      expect(runCliJson(["import", "scenario", engine]).model.params).toEqual(original.model.params);
     } finally {
       await removePath(dir);
     }

@@ -87,16 +87,19 @@ export default defineCommand({
 
     const body = `${JSON.stringify(result.scenario, null, 2)}\n`;
     const protectedInputs = [tablePath, ...(flags.mapping ? [flags.mapping] : [])];
+    const abs = flags.out ? await assertOutputNotInput(flags.out, { protectedInputs }) : undefined;
     if (flags["report-out"]) {
-      const reportAbs = await assertOutputNotInput(flags["report-out"], { protectedInputs });
+      if (abs === resolve(flags["report-out"])) throw usageError("--out and --report-out must be different paths");
+      const reportAbs = await assertOutputNotInput(flags["report-out"], {
+        protectedInputs: abs ? [...protectedInputs, abs] : protectedInputs,
+      });
       await writeTextFile(reportAbs, `${JSON.stringify(result.report, null, 2)}\n`);
     }
-    if (!flags.out) {
+    if (!abs) {
       await writeStdout(body);
       for (const warning of result.report.warnings) console.warn(`[warn] ${warning}`);
       return;
     }
-    const abs = await assertOutputNotInput(flags.out, { protectedInputs });
     await writeTextFile(abs, body);
     console.log(`Wrote scenario ${result.report.scenarioId} (${result.report.model}) to ${abs}`);
     for (const fit of Object.entries(result.report.fits)) {

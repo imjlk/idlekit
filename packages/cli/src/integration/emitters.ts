@@ -1,4 +1,4 @@
-import { decodeEngineParameter, type EngineParameter, type EngineParamsV1 } from "./engineParams";
+import { decodeEngineParameter, ENGINE_PARAMS_EXTENDED_FORMAT, type EngineParameter, type EngineParamsV1 } from "./engineParams";
 
 export const ENGINE_TARGETS = ["generic", "godot", "unity"] as const;
 export type EngineTarget = (typeof ENGINE_TARGETS)[number];
@@ -96,6 +96,8 @@ export function emitGodotTres(doc: EngineParamsV1, scriptPath = DEFAULT_GODOT_SC
     `step_sec = ${godotFloat(doc.clock.stepSec)}`,
     `duration_sec = ${godotFloat(doc.clock.durationSec ?? 0)}`,
     `initial_wallet = ${godotFloat(toFloat(doc.initial.wallet) ?? 0)}`,
+    ...(doc.initial.walletBucket !== undefined ? [`initial_wallet_bucket_text = ${godotString(doc.initial.walletBucket)}`] : []),
+    ...(doc.initial.maxMoneyEver !== undefined ? [`initial_max_money_ever_text = ${godotString(doc.initial.maxMoneyEver)}`] : []),
     `initial_vars = ${godotValue(doc.initial.vars)}`,
     `prestige_multiplier = ${godotFloat(toFloat(doc.initial.prestige.multiplier) ?? 1)}`,
     ...(doc.parameterKeyFormat ? [`parameter_key_format = ${godotString(doc.parameterKeyFormat)}`] : []),
@@ -124,6 +126,8 @@ export function emitGodotJson(doc: EngineParamsV1): string {
     step_sec: doc.clock.stepSec,
     duration_sec: doc.clock.durationSec ?? 0,
     initial_wallet: toFloat(doc.initial.wallet) ?? 0,
+    ...(doc.initial.walletBucket !== undefined ? { initial_wallet_bucket_text: doc.initial.walletBucket } : {}),
+    ...(doc.initial.maxMoneyEver !== undefined ? { initial_max_money_ever_text: doc.initial.maxMoneyEver } : {}),
     initial_vars: doc.initial.vars,
     prestige_multiplier: toFloat(doc.initial.prestige.multiplier) ?? 1,
     ...(doc.parameterKeyFormat ? { parameter_key_format: doc.parameterKeyFormat } : {}),
@@ -156,6 +160,9 @@ export function emitUnityJson(doc: EngineParamsV1): string {
     durationSec: doc.clock.durationSec ?? 0,
     initialWallet: toFloat(doc.initial.wallet) ?? 0,
     initialWalletText: doc.initial.wallet,
+    ...(doc.initial.walletBucket !== undefined ? { initialWalletBucketText: doc.initial.walletBucket } : {}),
+    ...(doc.initial.maxMoneyEver !== undefined ? { initialMaxMoneyEverText: doc.initial.maxMoneyEver } : {}),
+    ...(doc.format === ENGINE_PARAMS_EXTENDED_FORMAT ? { initialVarsJson: JSON.stringify(doc.initial.vars) } : {}),
     prestigeMultiplier: toFloat(doc.initial.prestige.multiplier) ?? 1,
     ...(doc.parameterKeyFormat ? { parameterKeyFormat: doc.parameterKeyFormat } : {}),
     parameters: doc.parameters.map((param) => ({

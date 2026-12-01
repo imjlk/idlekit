@@ -17,7 +17,9 @@ extends Resource
 @export var step_sec: float = 1.0
 @export var duration_sec: float = 0.0
 @export var initial_wallet: float = 0.0
-@export var initial_vars: Dictionary = {}
+@export var initial_wallet_bucket_text: String = ""
+@export var initial_max_money_ever_text: String = ""
+@export var initial_vars: Variant = {}
 @export var prestige_multiplier: float = 1.0
 ## Empty for dotted keys, or "json-pointer" for JSON Pointer keys.
 @export var parameter_key_format: String = ""

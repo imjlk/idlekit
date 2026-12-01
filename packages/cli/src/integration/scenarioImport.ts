@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ScenarioV1 } from "@idlekit/core";
-import { decodeEngineParameter, formatEngineNumber, type EngineParameter, type EngineParamType, type EngineParamsV1 } from "./engineParams";
+import { decodeEngineParameter, ENGINE_PARAMS_FORMAT_VERSION, formatEngineNumber, type EngineParameter, type EngineParamType, type EngineParamsV1 } from "./engineParams";
 
 export const IMPORT_MAPPING_FORMAT = "idlekit.import-mapping";
 export const IMPORT_MAPPING_SCHEMA_REF = "docs/schemas/import-mapping.v1.schema.json";
@@ -505,9 +505,16 @@ function parameterObject(branch: ParameterBranch): Record<string, unknown> {
   ]));
 }
 
-function restoreParameters(doc: EngineParamsV1): Record<string, unknown> {
+function restoreParameters(doc: EngineParamsV1): unknown {
   if (doc.parameterKeyFormat !== undefined && doc.parameterKeyFormat !== "json-pointer") {
     throw new Error(`Unsupported parameter key format: ${doc.parameterKeyFormat}`);
+  }
+  const rootValue = doc.parameters.find(param => param.key === "");
+  if (rootValue) {
+    if (doc.parameterKeyFormat !== "json-pointer" || doc.parameters.length !== 1) {
+      throw new Error("Conflicting engine parameter path: the root must be the only JSON Pointer");
+    }
+    return decodeEngineParameter(rootValue);
   }
   const root: ParameterBranch = new Map();
   for (const param of doc.parameters) {
@@ -528,6 +535,7 @@ function restoreParameters(doc: EngineParamsV1): Record<string, unknown> {
 
 /** Turn an exported `idlekit.engine-params` document back into a scenario. */
 export function importScenarioFromEngineParams(doc: EngineParamsV1, overrides: { id?: string } = {}): ImportResult {
+  if (doc.formatVersion !== ENGINE_PARAMS_FORMAT_VERSION) throw new Error(`Unsupported engine parameter format version: ${doc.formatVersion}`);
   const params = restoreParameters(doc);
   const id = overrides.id ?? doc.source.scenarioId ?? "imported-engine-params";
   const scenario: ScenarioV1 = {
@@ -542,8 +550,9 @@ export function importScenarioFromEngineParams(doc: EngineParamsV1, overrides: {
     model: { id: doc.model.id, version: doc.model.version, params },
     initial: {
       t: doc.initial.t,
-      wallet: { unit: doc.unit.code, amount: doc.initial.wallet, bucket: "0" },
-      vars: { ...doc.initial.vars },
+      wallet: { unit: doc.unit.code, amount: doc.initial.wallet, bucket: doc.initial.walletBucket ?? "0" },
+      ...(doc.initial.maxMoneyEver !== undefined ? { maxMoneyEver: doc.initial.maxMoneyEver } : {}),
+      vars: structuredClone(doc.initial.vars),
       prestige: { ...doc.initial.prestige },
     },
     clock: { ...doc.clock },

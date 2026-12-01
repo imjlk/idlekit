@@ -70,7 +70,7 @@ idk import scenario levels.csv --mapping levels.mapping.json --out scenario.json
 idk validate scenario.json
 ```
 
-An `idlekit.engine-params` document imports without a mapping. That is the round trip: `export engine --target generic` followed by `import scenario` rebuilds the model, clock, policy, initial state, and strategy.
+Both generic format identifiers, `idlekit.engine-params` and `idlekit.engine-params.extended`, import without a mapping. Run `export engine --target generic` followed by `import scenario` to rebuild the model, clock, policy, initial state and strategy.
 
 ### Mapping config
 
@@ -201,6 +201,8 @@ The example game rounds prices up to whole coins. Its `cafe.runtime` adapter fai
 
 Generic `idlekit.engine-params` v1 parameters can carry `encoding: "json"` with `type: "string"` for an array, object or null. Import decodes explicitly tagged values. A string such as `[1,2]` stays a string. For untagged arrays in older files, re-export the original scenario.
 
-The optional document field `parameterKeyFormat: "json-pointer"` applies to every parameter key. For example, `/prices/tier.one` addresses a property named `tier.one`, while `/prices/tier/one` addresses the nested property. Godot exposes the field as `parameter_key_format`. Unity JSON and parameter CSV use `parameterKeyFormat`. Use a CLI and schema that support this field to read these exports. Unmarked v1 files use dotted paths, including keys that start with a slash. If an older export contains duplicate or overlapping paths, import reports the conflict. Re-export the original scenario to recover both values. [JSON Pointer syntax](https://www.rfc-editor.org/rfc/rfc6901)
+The exporter selects `idlekit.engine-params.extended` when a wallet bucket, explicit highest balance, non-object initial variables or JSON Pointer keys require the extended reader. Use CLI 0.9.1 or later for these files. Earlier CLIs reject the format before writing a scenario. Wallet buckets and highest balances carry their exact scenario strings in `initial.walletBucket` and `initial.maxMoneyEver`.
+
+The optional field `parameterKeyFormat: "json-pointer"` applies to every key. For example, `/prices/tier.one` addresses the literal name `tier.one`, while `/prices/tier/one` addresses the nested property. A sole empty pointer represents an entire scalar, array or null plugin parameter value. Godot exposes the field as `parameter_key_format`. Unity JSON and parameter CSV use `parameterKeyFormat`. Unmarked files use dotted paths, including keys starting with a slash. An older export with conflicting paths must be regenerated from its source scenario to recover both values. [JSON Pointer syntax](https://www.rfc-editor.org/rfc/rfc6901)
 
 Godot JSON and TRES expose tagged values as native arrays, objects and null. Unity JSON keeps the JSON in `text` and supplies `encoding` for tagged parameters. Parameter CSV adds `encoding` for structured values and `parameterKeyFormat` for JSON Pointer keys. Ordinary scalar tables use the header `key,type,role,value`. Automatic scenario import accepts the generic document. Game code handles structured values according to the model.
