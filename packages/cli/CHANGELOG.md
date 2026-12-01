@@ -1,5 +1,12 @@
 # @idlekit/cli
 
+## 0.9.1 — 2026-12-01
+
+### Patch changes
+
+- [fc2717c](https://github.com/imjlk/idlekit/commit/fc2717ca2cbaf0476e0c56505116341129c5d12d) Preserve literal parameter names, plugin arrays and scalars, extra linear parameters, wallet buckets, and peak balances in engine exports and imports. Mark extended data so older CLIs decline it. Reject conflicting parameter paths. Check scenario and report destinations together in import, optimize, and telemetry patch so overlapping paths do not overwrite either result. — Thanks @imjlk!
+- Updated dependencies: @idlekit/core@0.9.1
+
 ## 0.9.0 — 2026-11-28
 
 ### Minor changes
