@@ -13,7 +13,7 @@ export const ENGINE_PARAMS_SCHEMA_REF = "docs/schemas/engine-params.v1.schema.js
 export type EngineParamType = "amount" | "number" | "integer" | "boolean" | "string";
 
 export type EngineParameter = Readonly<{
-  /** Dotted path inside `scenario.model.params`. */
+  /** Path inside `scenario.model.params`, interpreted using the document's parameterKeyFormat. */
   key: string;
   type: EngineParamType;
   /** Amounts stay decimal strings so a value past the float64 range survives the export. */
@@ -70,6 +70,8 @@ export type EngineParamsV1 = Readonly<{
     vars: Readonly<Record<string, unknown>>;
     prestige: Readonly<{ count: number; points: string; multiplier: string }>;
   }>;
+  /** Omitted for dotted keys. JSON Pointer preserves literal dots and empty property names. */
+  parameterKeyFormat?: "json-pointer";
   parameters: readonly EngineParameter[];
   curves: readonly EngineCurve[];
   levels?: Readonly<{
@@ -112,14 +114,21 @@ function inferType(value: unknown): EngineParamType {
   return "string";
 }
 
-function flattenParams(input: unknown, prefix = ""): EngineParameter[] {
+function hasLiteralNames(record: Record<string, unknown>): boolean {
+  return Object.keys(record).some(key => key === "" || key.includes("."));
+}
+
+function flattenParams(input: unknown, format: EngineParamsV1["parameterKeyFormat"], prefix = ""): EngineParameter[] {
   const out: EngineParameter[] = [];
-  const keys = Object.keys(asRecord(input)).sort();
-  for (const key of keys) {
-    const value = asRecord(input)[key];
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0) {
-      out.push(...flattenParams(value, path));
+  const record = asRecord(input);
+  for (const key of Object.keys(record).sort()) {
+    const value = record[key];
+    const path = format === "json-pointer"
+      ? `${prefix}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`
+      : (prefix ? `${prefix}.${key}` : key);
+    const children = asRecord(value);
+    if (Object.keys(children).length > 0 && (format === "json-pointer" || !hasLiteralNames(children))) {
+      out.push(...flattenParams(value, format, path));
     } else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       out.push({ key: path, type: inferType(value), value });
     } else if (value !== undefined) {
@@ -208,6 +217,7 @@ export function buildEngineParams(args: {
   const { scenario } = args;
   const notes: string[] = [];
   const isLinear = scenario.model.id === "linear" && scenario.model.version === 1;
+  let parameterKeyFormat: EngineParamsV1["parameterKeyFormat"];
   let parameters: EngineParameter[];
   let curves: EngineCurve[] = [];
   let levels: EngineParamsV1["levels"];
@@ -242,7 +252,8 @@ export function buildEngineParams(args: {
       levels = { variable: "owned", actionId: "buy.generator", rows };
     }
   } else {
-    parameters = flattenParams(scenario.model.params);
+    if (hasLiteralNames(asRecord(scenario.model.params))) parameterKeyFormat = "json-pointer";
+    parameters = flattenParams(scenario.model.params, parameterKeyFormat);
     notes.push(
       `Model ${scenario.model.id}@${scenario.model.version} has no derived engine curves. Parameters are exported as declared; curves and level tables are not derived.`,
     );
@@ -287,6 +298,7 @@ export function buildEngineParams(args: {
         multiplier: initial.prestige?.multiplier ?? "1",
       },
     },
+    ...(parameterKeyFormat ? { parameterKeyFormat } : {}),
     parameters,
     curves,
     ...(levels ? { levels } : {}),

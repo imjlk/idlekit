@@ -19,6 +19,8 @@ extends Resource
 @export var initial_wallet: float = 0.0
 @export var initial_vars: Dictionary = {}
 @export var prestige_multiplier: float = 1.0
+## Empty for dotted keys, or "json-pointer" for JSON Pointer keys.
+@export var parameter_key_format: String = ""
 ## Model parameters by key, for example `buyCostBase`.
 @export var parameters: Dictionary = {}
 ## Curve descriptions: `id`, `kind`, `variable`, `base`, `growth` or `perUnit`, `formula`.

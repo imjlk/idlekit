@@ -59,6 +59,8 @@ namespace Idlekit
         public double initialWallet;
         public string initialWalletText;
         public double prestigeMultiplier = 1;
+        // Empty for dotted keys, or "json-pointer" for JSON Pointer keys.
+        public string parameterKeyFormat;
         public List<IdlekitParameter> parameters = new List<IdlekitParameter>();
         public List<IdlekitCurve> curves = new List<IdlekitCurve>();
         public string levelVariable;
@@ -89,6 +91,10 @@ namespace Idlekit
         }
 
         /// <summary>Overwrite this asset from exported JSON text.</summary>
-        public void LoadJson(string json) => JsonUtility.FromJsonOverwrite(json, this);
+        public void LoadJson(string json)
+        {
+            parameterKeyFormat = string.Empty;
+            JsonUtility.FromJsonOverwrite(json, this);
+        }
     }
 }

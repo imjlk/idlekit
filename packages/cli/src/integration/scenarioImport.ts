@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ScenarioV1 } from "@idlekit/core";
-import { decodeEngineParameter, formatEngineNumber, type EngineParamType, type EngineParamsV1 } from "./engineParams";
+import { decodeEngineParameter, formatEngineNumber, type EngineParameter, type EngineParamType, type EngineParamsV1 } from "./engineParams";
 
 export const IMPORT_MAPPING_FORMAT = "idlekit.import-mapping";
 export const IMPORT_MAPPING_SCHEMA_REF = "docs/schemas/import-mapping.v1.schema.json";
@@ -491,21 +491,44 @@ export function importScenarioWithMapping(table: unknown, mapping: ImportMapping
   };
 }
 
-function setPath(target: Record<string, unknown>, path: string, value: unknown): void {
-  const parts = path.split(".");
-  let current = target;
-  for (const part of parts.slice(0, -1)) {
-    const next = current[part];
-    if (!next || typeof next !== "object" || Array.isArray(next)) current[part] = {};
-    current = current[part] as Record<string, unknown>;
+function parameterPath(key: string, format: EngineParamsV1["parameterKeyFormat"]): string[] {
+  if (format === undefined) return key.split(".");
+  if (!key.startsWith("/") || /~(?![01])/.test(key)) throw new Error(`Invalid JSON Pointer for engine parameter: ${key}`);
+  return key.slice(1).split("/").map(part => part.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
+
+type ParameterBranch = Map<string, ParameterBranch | EngineParameter>;
+
+function parameterObject(branch: ParameterBranch): Record<string, unknown> {
+  return Object.fromEntries(Array.from(branch, ([name, node]) => [
+    name, node instanceof Map ? parameterObject(node) : decodeEngineParameter(node),
+  ]));
+}
+
+function restoreParameters(doc: EngineParamsV1): Record<string, unknown> {
+  if (doc.parameterKeyFormat !== undefined && doc.parameterKeyFormat !== "json-pointer") {
+    throw new Error(`Unsupported parameter key format: ${doc.parameterKeyFormat}`);
   }
-  current[parts[parts.length - 1]!] = value;
+  const root: ParameterBranch = new Map();
+  for (const param of doc.parameters) {
+    const parts = parameterPath(param.key, doc.parameterKeyFormat);
+    const leaf = parts.pop()!;
+    let branch = root;
+    for (const part of parts) {
+      const child = branch.get(part) ?? new Map<string, ParameterBranch | EngineParameter>();
+      if (!(child instanceof Map)) throw new Error(`Conflicting engine parameter path: ${param.key}`);
+      branch.set(part, child);
+      branch = child;
+    }
+    if (branch.has(leaf)) throw new Error(`Conflicting engine parameter path: ${param.key}`);
+    branch.set(leaf, param);
+  }
+  return parameterObject(root);
 }
 
 /** Turn an exported `idlekit.engine-params` document back into a scenario. */
 export function importScenarioFromEngineParams(doc: EngineParamsV1, overrides: { id?: string } = {}): ImportResult {
-  const params: Record<string, unknown> = {};
-  for (const param of doc.parameters) setPath(params, param.key, decodeEngineParameter(param));
+  const params = restoreParameters(doc);
   const id = overrides.id ?? doc.source.scenarioId ?? "imported-engine-params";
   const scenario: ScenarioV1 = {
     schemaVersion: 1,

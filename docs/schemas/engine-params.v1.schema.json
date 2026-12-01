@@ -5,6 +5,23 @@
   "description": "Engine-neutral parameter document written by `idk export engine --target generic`. Godot and Unity files are rendered from this document.",
   "type": "object",
   "additionalProperties": false,
+  "if": {
+    "required": ["parameterKeyFormat"],
+    "properties": { "parameterKeyFormat": { "const": "json-pointer" } }
+  },
+  "then": {
+    "properties": {
+      "parameters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": { "type": "string", "pattern": "^/(?:[^~]|~[01])*$" }
+          }
+        }
+      }
+    }
+  },
   "required": [
     "format",
     "formatVersion",
@@ -326,6 +343,10 @@
           }
         }
       }
+    },
+    "parameterKeyFormat": {
+      "const": "json-pointer",
+      "description": "When present, every parameter key is a non-root JSON Pointer relative to model.params. When omitted, keys use dotted paths."
     },
     "parameters": {
       "type": "array",

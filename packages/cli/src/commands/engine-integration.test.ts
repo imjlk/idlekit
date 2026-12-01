@@ -96,6 +96,38 @@ describe("idk export engine", () => {
 });
 
 describe("idk import scenario", () => {
+  it("round-trips literal and nested names and protects the output on a conflicting import", async () => {
+    const dir = await createTempDir("idk-parameter-paths");
+    try {
+      const original = await readJson<Record<string, any>>("../../examples/tutorials/28-twin-currency-v1.json");
+      original.model.params.prices = { "tier.one": 3, tier: { one: 5 } };
+      original.model.params["display.name"] = "Twin Currency";
+      const input = resolve(dir, "source.json");
+      const engine = resolve(dir, "engine.json");
+      const output = resolve(dir, "restored.json");
+      await writeText(input, JSON.stringify(original));
+      runCli(["export", "engine", input, "--out", engine]);
+      const exported = await readJson<Record<string, any>>(engine);
+      await expectSchema("engine-params.v1.schema.json", exported);
+      runCli(["import", "scenario", engine, "--out", output]);
+      expect(runCli(["validate", output]).stdout).toContain("OK");
+      const restored = await readText(output);
+      expect(JSON.parse(restored).model.params).toEqual(original.model.params);
+
+      delete exported.parameterKeyFormat;
+      exported.parameters = [
+        { key: "prices.tier.one", type: "integer", value: 5 },
+        { key: "prices.tier.one", type: "integer", value: 3 },
+      ];
+      await writeText(engine, JSON.stringify(exported));
+      const failed = runCliFailure(["import", "scenario", engine, "--out", output]);
+      expect(failed.stdout + failed.stderr).toContain("Conflicting engine parameter path: prices.tier.one");
+      expect(await readText(output)).toBe(restored);
+    } finally {
+      await removePath(dir);
+    }
+  });
+
   it("round-trips production-chain, multi-currency and scalar exponential parameters", async () => {
     const dir = await createTempDir("idk-builtin-roundtrip");
     try {

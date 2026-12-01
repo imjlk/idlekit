@@ -65,9 +65,7 @@ function parameterValue(param: EngineParameter): unknown {
 }
 
 function parametersDictionary(doc: EngineParamsV1): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const param of doc.parameters) out[param.key] = parameterValue(param);
-  return out;
+  return Object.fromEntries(doc.parameters.map(param => [param.key, parameterValue(param)]));
 }
 
 function packedFloats(values: readonly number[]): string {
@@ -100,6 +98,7 @@ export function emitGodotTres(doc: EngineParamsV1, scriptPath = DEFAULT_GODOT_SC
     `initial_wallet = ${godotFloat(toFloat(doc.initial.wallet) ?? 0)}`,
     `initial_vars = ${godotValue(doc.initial.vars)}`,
     `prestige_multiplier = ${godotFloat(toFloat(doc.initial.prestige.multiplier) ?? 1)}`,
+    ...(doc.parameterKeyFormat ? [`parameter_key_format = ${godotString(doc.parameterKeyFormat)}`] : []),
     `parameters = ${godotValue(parametersDictionary(doc))}`,
     `curves = ${godotValue(doc.curves.map((curve) => ({ ...curve })))}`,
     `level_variable = ${godotString(doc.levels?.variable ?? "")}`,
@@ -127,6 +126,7 @@ export function emitGodotJson(doc: EngineParamsV1): string {
     initial_wallet: toFloat(doc.initial.wallet) ?? 0,
     initial_vars: doc.initial.vars,
     prestige_multiplier: toFloat(doc.initial.prestige.multiplier) ?? 1,
+    ...(doc.parameterKeyFormat ? { parameter_key_format: doc.parameterKeyFormat } : {}),
     parameters: parametersDictionary(doc),
     curves: doc.curves,
     level_variable: doc.levels?.variable ?? "",
@@ -157,6 +157,7 @@ export function emitUnityJson(doc: EngineParamsV1): string {
     initialWallet: toFloat(doc.initial.wallet) ?? 0,
     initialWalletText: doc.initial.wallet,
     prestigeMultiplier: toFloat(doc.initial.prestige.multiplier) ?? 1,
+    ...(doc.parameterKeyFormat ? { parameterKeyFormat: doc.parameterKeyFormat } : {}),
     parameters: doc.parameters.map((param) => ({
       key: param.key,
       type: param.type,
@@ -209,8 +210,12 @@ export function emitUnityCsv(doc: EngineParamsV1, table: CsvTable = "auto"): str
   }
   const hasEncoding = doc.parameters.some(param => param.encoding !== undefined);
   return csvRows([
-    ["key", "type", "role", "value", ...(hasEncoding ? ["encoding"] : [])],
-    ...doc.parameters.map((param) => [param.key, param.type, param.role ?? "other", param.value, ...(hasEncoding ? [param.encoding ?? ""] : [])]),
+    ["key", "type", "role", "value", ...(hasEncoding ? ["encoding"] : []), ...(doc.parameterKeyFormat ? ["parameterKeyFormat"] : [])],
+    ...doc.parameters.map((param) => [
+      param.key, param.type, param.role ?? "other", param.value,
+      ...(hasEncoding ? [param.encoding ?? ""] : []),
+      ...(doc.parameterKeyFormat ? [doc.parameterKeyFormat] : []),
+    ]),
   ]);
 }
 
