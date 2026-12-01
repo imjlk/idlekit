@@ -34,8 +34,10 @@ runs:
         dir="$RUNNER_TEMP/pinned-cargo-binstall"
         mkdir -p -- "$dir"
         archive="$dir/cargo-binstall.tgz"
-        curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$archive" \
-          "https://github.com/cargo-bins/cargo-binstall/releases/download/v${BINSTALL_VERSION}/cargo-binstall-${target}.tgz"
+        # Fetch a fresh release redirect per run attempt. GitHub asset responses such as HTTP 618
+        # fall outside curl's default transient status list.
+        curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --retry-all-errors -o "$archive" \
+          "https://github.com/cargo-bins/cargo-binstall/releases/download/v${BINSTALL_VERSION}/cargo-binstall-${target}.tgz?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
         echo "${sha256}  ${archive}" | sha256sum -c -
         tar -xzf "$archive" -C "$dir" cargo-binstall
         rm -- "$archive"

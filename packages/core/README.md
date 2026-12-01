@@ -106,7 +106,8 @@ interval callback for a given income stream so it is credited once.
 `SessionOfflinePreparer` once per nonempty absence. It receives `ctx`, `model`, a state snapshot,
 `seconds`, `wallStartT`, `wallEndT` and the current policy snapshot. Numeric prototypes are
 preserved in the snapshots; treat the shared engine, context and model as immutable.
-Use the explicit wall timestamps for expiry checks after earlier capped gaps.
+Use the explicit wall timestamps for expiry checks after earlier capped gaps. Use `seconds` for the
+length of an absence. At a large starting time, a short gap can have equal absolute timestamps.
 
 `nextActiveBlock` is a snapshot of the scheduled block that follows this absence. It is
 `null` for the final gap up to the simulation horizon. Use it to select a return-only

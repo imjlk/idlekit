@@ -736,7 +736,7 @@ export function reportsRecoveryCrossing(): void {
  * @evidence ./resetOptimization.ts#resetPolicySessionReset Reads the session reset contract.
  * @evidenceReview ./resetOptimization.ts#resetPolicySessionReset #b288402 The declaration is manual-reset-only-while-active.
  * @evidence ../session.ts#sessionActiveBlocks Reads the active blocks of the twice-daily preset.
- * @evidenceReview ../session.ts#sessionActiveBlocks #59d346c The function rejects a day count that is not a positive integer and returns the preset or explicit schedule blocks that simulateSessionPattern uses.
+ * @evidenceReview ../session.ts#sessionActiveBlocks #abe77ff Explicit offsets go through assertSessionSchedule. Presets require a positive integer day count. The twice-daily fixture opens its second block at 43200, where the deferred reset occurs. An unknown preset still yields an empty list for the reset-policy diagnostic.
  */
 export function keepsManualResetInsideSession(): void {
   expect(resetPolicySessionReset).toBe("manual-reset-only-while-active");
