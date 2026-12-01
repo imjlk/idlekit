@@ -7,13 +7,15 @@ import {
 } from "@idlekit/core";
 
 export const ENGINE_PARAMS_FORMAT = "idlekit.engine-params";
+/** Older importers dispatch on format alone. Give extended documents an explicit discriminator. */
+export const ENGINE_PARAMS_EXTENDED_FORMAT = "idlekit.engine-params.extended";
 export const ENGINE_PARAMS_FORMAT_VERSION = 1;
 export const ENGINE_PARAMS_SCHEMA_REF = "docs/schemas/engine-params.v1.schema.json";
 
 export type EngineParamType = "amount" | "number" | "integer" | "boolean" | "string";
 
 export type EngineParameter = Readonly<{
-  /** Dotted path inside `scenario.model.params`. */
+  /** Path inside `scenario.model.params`, interpreted using the document's parameterKeyFormat. */
   key: string;
   type: EngineParamType;
   /** Amounts stay decimal strings so a value past the float64 range survives the export. */
@@ -49,7 +51,7 @@ export type EngineLevelRow = Readonly<{
 }>;
 
 export type EngineParamsV1 = Readonly<{
-  format: typeof ENGINE_PARAMS_FORMAT;
+  format: typeof ENGINE_PARAMS_FORMAT | typeof ENGINE_PARAMS_EXTENDED_FORMAT;
   formatVersion: typeof ENGINE_PARAMS_FORMAT_VERSION;
   source: Readonly<{
     scenarioId?: string;
@@ -67,9 +69,13 @@ export type EngineParamsV1 = Readonly<{
   initial: Readonly<{
     t: number;
     wallet: string;
-    vars: Readonly<Record<string, unknown>>;
+    walletBucket?: string;
+    maxMoneyEver?: string;
+    vars: unknown;
     prestige: Readonly<{ count: number; points: string; multiplier: string }>;
   }>;
+  /** Omitted for dotted keys. JSON Pointer preserves literal dots and empty property names. */
+  parameterKeyFormat?: "json-pointer";
   parameters: readonly EngineParameter[];
   curves: readonly EngineCurve[];
   levels?: Readonly<{
@@ -101,8 +107,12 @@ export function formatEngineNumber(value: number): string {
   return String(Number(value.toPrecision(15)));
 }
 
+function isRecord(input: unknown): input is Record<string, unknown> {
+  return input !== null && typeof input === "object" && !Array.isArray(input);
+}
+
 function asRecord(input: unknown): Record<string, unknown> {
-  return input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  return isRecord(input) ? input : {};
 }
 
 function inferType(value: unknown): EngineParamType {
@@ -112,18 +122,30 @@ function inferType(value: unknown): EngineParamType {
   return "string";
 }
 
-function flattenParams(input: unknown, prefix = ""): EngineParameter[] {
+function hasLiteralNames(record: Record<string, unknown>): boolean {
+  return Object.keys(record).some(key => key === "" || key.includes("."));
+}
+
+function encodeParameter(key: string, value: unknown): EngineParameter {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return { key, type: inferType(value), value };
+  }
+  return { key, type: "string", encoding: "json", value: JSON.stringify(value) };
+}
+
+function flattenParams(input: unknown, format: EngineParamsV1["parameterKeyFormat"], prefix = ""): EngineParameter[] {
   const out: EngineParameter[] = [];
-  const keys = Object.keys(asRecord(input)).sort();
-  for (const key of keys) {
-    const value = asRecord(input)[key];
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0) {
-      out.push(...flattenParams(value, path));
-    } else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      out.push({ key: path, type: inferType(value), value });
+  const record = asRecord(input);
+  for (const key of Object.keys(record).sort()) {
+    const value = record[key];
+    const path = format === "json-pointer"
+      ? `${prefix}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`
+      : (prefix ? `${prefix}.${key}` : key);
+    const children = asRecord(value);
+    if (Object.keys(children).length > 0 && (format === "json-pointer" || !hasLiteralNames(children))) {
+      out.push(...flattenParams(value, format, path));
     } else if (value !== undefined) {
-      out.push({ key: path, type: "string", encoding: "json", value: JSON.stringify(value) });
+      out.push(encodeParameter(path, value));
     }
   }
   return out;
@@ -140,7 +162,7 @@ export function decodeEngineParameter(param: EngineParameter): unknown {
   return value;
 }
 
-function linearParameters(params: unknown): { resolved: typeof LINEAR_DEFAULTS; parameters: EngineParameter[] } {
+function linearParameters(params: unknown, format: EngineParamsV1["parameterKeyFormat"]): { resolved: typeof LINEAR_DEFAULTS; parameters: EngineParameter[] } {
   const raw = asRecord(params);
   const resolved = {
     incomePerSec: String(raw.incomePerSec ?? LINEAR_DEFAULTS.incomePerSec),
@@ -149,12 +171,13 @@ function linearParameters(params: unknown): { resolved: typeof LINEAR_DEFAULTS; 
     buyIncomeDelta: String(raw.buyIncomeDelta ?? LINEAR_DEFAULTS.buyIncomeDelta),
   } as unknown as typeof LINEAR_DEFAULTS;
   const parameters = (Object.keys(LINEAR_DEFAULTS) as (keyof typeof LINEAR_DEFAULTS)[]).map((key) => ({
-    key,
+    key: format === "json-pointer" ? `/${key}` : key,
     type: LINEAR_PARAM_META[key].type,
     role: LINEAR_PARAM_META[key].role,
     value: resolved[key],
   }));
-  return { resolved, parameters };
+  const extra = Object.fromEntries(Object.entries(raw).filter(([key]) => !Object.hasOwn(LINEAR_DEFAULTS, key)));
+  return { resolved, parameters: [...parameters, ...flattenParams(extra, format)] };
 }
 
 function linearLevels(args: {
@@ -208,12 +231,15 @@ export function buildEngineParams(args: {
   const { scenario } = args;
   const notes: string[] = [];
   const isLinear = scenario.model.id === "linear" && scenario.model.version === 1;
+  const rawParams = scenario.model.params;
+  const rootValue = rawParams !== undefined && !isRecord(rawParams);
+  const parameterKeyFormat = rootValue || hasLiteralNames(asRecord(rawParams)) ? "json-pointer" : undefined;
   let parameters: EngineParameter[];
   let curves: EngineCurve[] = [];
   let levels: EngineParamsV1["levels"];
 
   if (isLinear) {
-    const linear = linearParameters(scenario.model.params);
+    const linear = linearParameters(rawParams, parameterKeyFormat);
     parameters = linear.parameters;
     const p = linear.resolved;
     curves = [
@@ -242,15 +268,20 @@ export function buildEngineParams(args: {
       levels = { variable: "owned", actionId: "buy.generator", rows };
     }
   } else {
-    parameters = flattenParams(scenario.model.params);
+    parameters = flattenParams(rawParams, parameterKeyFormat);
     notes.push(
       `Model ${scenario.model.id}@${scenario.model.version} has no derived engine curves. Parameters are exported as declared; curves and level tables are not derived.`,
     );
   }
 
+  // The empty JSON Pointer refers to the entire parameter value, including an array or scalar.
+  if (rootValue) parameters = [encodeParameter("", rawParams)];
   const initial = scenario.initial;
+  const vars = initial.vars === undefined ? {} : initial.vars;
+  const walletBucket = initial.wallet.bucket === "0" ? undefined : initial.wallet.bucket;
+  const extended = parameterKeyFormat !== undefined || walletBucket !== undefined || initial.maxMoneyEver !== undefined || !isRecord(vars);
   return {
-    format: ENGINE_PARAMS_FORMAT,
+    format: extended ? ENGINE_PARAMS_EXTENDED_FORMAT : ENGINE_PARAMS_FORMAT,
     formatVersion: ENGINE_PARAMS_FORMAT_VERSION,
     source: {
       ...(scenario.meta?.id !== undefined ? { scenarioId: scenario.meta.id } : {}),
@@ -280,13 +311,16 @@ export function buildEngineParams(args: {
     initial: {
       t: initial.t ?? 0,
       wallet: initial.wallet.amount,
-      vars: { ...asRecord(initial.vars) },
+      ...(walletBucket !== undefined ? { walletBucket } : {}),
+      ...(initial.maxMoneyEver !== undefined ? { maxMoneyEver: initial.maxMoneyEver } : {}),
+      vars: structuredClone(vars),
       prestige: {
         count: initial.prestige?.count ?? 0,
         points: initial.prestige?.points ?? "0",
         multiplier: initial.prestige?.multiplier ?? "1",
       },
     },
+    ...(parameterKeyFormat ? { parameterKeyFormat } : {}),
     parameters,
     curves,
     ...(levels ? { levels } : {}),
@@ -296,5 +330,5 @@ export function buildEngineParams(args: {
 
 export function isEngineParamsDocument(input: unknown): input is EngineParamsV1 {
   const x = asRecord(input);
-  return x.format === ENGINE_PARAMS_FORMAT;
+  return x.format === ENGINE_PARAMS_FORMAT || x.format === ENGINE_PARAMS_EXTENDED_FORMAT;
 }

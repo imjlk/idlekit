@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { ScenarioV1 } from "@idlekit/core";
 import { resolve } from "path";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, symlink } from "node:fs/promises";
 import { REPO_ROOT, createTempDir, pathExists, readJson, removePath, runCli, runCliJson, writeText } from "../testkit/bun";
 
 const CSV = resolve(REPO_ROOT, "examples/telemetry/cohorts.csv");
@@ -136,6 +136,25 @@ describe("idk telemetry", () => {
       const ambiguous = runCli(["telemetry", "patch", CSV, "--scenario", SCENARIO], { check: false });
       expect(ambiguous.exitCode).not.toBe(0);
       expect(ambiguous.stderr).toContain("--cohort is required");
+    } finally { await removePath(dir); }
+  });
+
+  it("checks telemetry report destinations before writing the patched scenario", async () => {
+    const dir = await createTempDir("idlekit-telemetry-outputs");
+    try {
+      const input = resolve(dir, "source.json");
+      const files = resolve(dir, "files");
+      const scenario = resolve(files, "patched.json");
+      const alias = resolve(dir, "alias");
+      await writeText(input, JSON.stringify(await readJson(SCENARIO)));
+      await mkdir(files);
+      await symlink(files, alias, process.platform === "win32" ? "junction" : "dir");
+      const args = ["telemetry", "patch", CSV, "--cohort", "2026-w41-control", "--scenario", input, "--horizons", "1m", "--scenario-out", scenario];
+      for (const report of [resolve(alias, "patched.json"), input]) {
+        const result = runCli([...args, "--out", report], { check: false });
+        expect(result.exitCode).not.toBe(0);
+        expect(await pathExists(scenario)).toBe(false);
+      }
     } finally { await removePath(dir); }
   });
 

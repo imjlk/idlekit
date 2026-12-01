@@ -1,4 +1,4 @@
-import { decodeEngineParameter, type EngineParameter, type EngineParamsV1 } from "./engineParams";
+import { decodeEngineParameter, ENGINE_PARAMS_EXTENDED_FORMAT, type EngineParameter, type EngineParamsV1 } from "./engineParams";
 
 export const ENGINE_TARGETS = ["generic", "godot", "unity"] as const;
 export type EngineTarget = (typeof ENGINE_TARGETS)[number];
@@ -65,9 +65,7 @@ function parameterValue(param: EngineParameter): unknown {
 }
 
 function parametersDictionary(doc: EngineParamsV1): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const param of doc.parameters) out[param.key] = parameterValue(param);
-  return out;
+  return Object.fromEntries(doc.parameters.map(param => [param.key, parameterValue(param)]));
 }
 
 function packedFloats(values: readonly number[]): string {
@@ -98,8 +96,11 @@ export function emitGodotTres(doc: EngineParamsV1, scriptPath = DEFAULT_GODOT_SC
     `step_sec = ${godotFloat(doc.clock.stepSec)}`,
     `duration_sec = ${godotFloat(doc.clock.durationSec ?? 0)}`,
     `initial_wallet = ${godotFloat(toFloat(doc.initial.wallet) ?? 0)}`,
+    ...(doc.initial.walletBucket !== undefined ? [`initial_wallet_bucket_text = ${godotString(doc.initial.walletBucket)}`] : []),
+    ...(doc.initial.maxMoneyEver !== undefined ? [`initial_max_money_ever_text = ${godotString(doc.initial.maxMoneyEver)}`] : []),
     `initial_vars = ${godotValue(doc.initial.vars)}`,
     `prestige_multiplier = ${godotFloat(toFloat(doc.initial.prestige.multiplier) ?? 1)}`,
+    ...(doc.parameterKeyFormat ? [`parameter_key_format = ${godotString(doc.parameterKeyFormat)}`] : []),
     `parameters = ${godotValue(parametersDictionary(doc))}`,
     `curves = ${godotValue(doc.curves.map((curve) => ({ ...curve })))}`,
     `level_variable = ${godotString(doc.levels?.variable ?? "")}`,
@@ -125,8 +126,11 @@ export function emitGodotJson(doc: EngineParamsV1): string {
     step_sec: doc.clock.stepSec,
     duration_sec: doc.clock.durationSec ?? 0,
     initial_wallet: toFloat(doc.initial.wallet) ?? 0,
+    ...(doc.initial.walletBucket !== undefined ? { initial_wallet_bucket_text: doc.initial.walletBucket } : {}),
+    ...(doc.initial.maxMoneyEver !== undefined ? { initial_max_money_ever_text: doc.initial.maxMoneyEver } : {}),
     initial_vars: doc.initial.vars,
     prestige_multiplier: toFloat(doc.initial.prestige.multiplier) ?? 1,
+    ...(doc.parameterKeyFormat ? { parameter_key_format: doc.parameterKeyFormat } : {}),
     parameters: parametersDictionary(doc),
     curves: doc.curves,
     level_variable: doc.levels?.variable ?? "",
@@ -156,7 +160,11 @@ export function emitUnityJson(doc: EngineParamsV1): string {
     durationSec: doc.clock.durationSec ?? 0,
     initialWallet: toFloat(doc.initial.wallet) ?? 0,
     initialWalletText: doc.initial.wallet,
+    ...(doc.initial.walletBucket !== undefined ? { initialWalletBucketText: doc.initial.walletBucket } : {}),
+    ...(doc.initial.maxMoneyEver !== undefined ? { initialMaxMoneyEverText: doc.initial.maxMoneyEver } : {}),
+    ...(doc.format === ENGINE_PARAMS_EXTENDED_FORMAT ? { initialVarsJson: JSON.stringify(doc.initial.vars) } : {}),
     prestigeMultiplier: toFloat(doc.initial.prestige.multiplier) ?? 1,
+    ...(doc.parameterKeyFormat ? { parameterKeyFormat: doc.parameterKeyFormat } : {}),
     parameters: doc.parameters.map((param) => ({
       key: param.key,
       type: param.type,
@@ -209,8 +217,12 @@ export function emitUnityCsv(doc: EngineParamsV1, table: CsvTable = "auto"): str
   }
   const hasEncoding = doc.parameters.some(param => param.encoding !== undefined);
   return csvRows([
-    ["key", "type", "role", "value", ...(hasEncoding ? ["encoding"] : [])],
-    ...doc.parameters.map((param) => [param.key, param.type, param.role ?? "other", param.value, ...(hasEncoding ? [param.encoding ?? ""] : [])]),
+    ["key", "type", "role", "value", ...(hasEncoding ? ["encoding"] : []), ...(doc.parameterKeyFormat ? ["parameterKeyFormat"] : [])],
+    ...doc.parameters.map((param) => [
+      param.key, param.type, param.role ?? "other", param.value,
+      ...(hasEncoding ? [param.encoding ?? ""] : []),
+      ...(doc.parameterKeyFormat ? [doc.parameterKeyFormat] : []),
+    ]),
   ]);
 }
 

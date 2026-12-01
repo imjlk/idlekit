@@ -43,7 +43,7 @@ Every target is rendered from one engine-neutral document, `idlekit.engine-param
 - `levels` is a level table computed by the idlekit model itself: the price of the next unit, the total spent to reach the level, and income per second at each owned count. The table stops early with a note when a value leaves the float64 range.
 - `initial`, `clock`, `policy`, and `strategy` keep the rest of the scenario, so `idk import scenario` can rebuild it.
 
-Plugin models export their parameters as flat dotted keys (`upgrade.growth`) with a note. Curves and level tables are only computed for the built-in `linear` model.
+Plugin models normally export dotted keys such as `upgrade.growth`. Nested objects with empty names or literal dots use a JSON value. When a top-level parameter itself has such a name, the document uses JSON Pointer keys. Curves and level tables are only computed for the built-in `linear` model.
 
 ### Godot
 
@@ -70,7 +70,7 @@ idk import scenario levels.csv --mapping levels.mapping.json --out scenario.json
 idk validate scenario.json
 ```
 
-An `idlekit.engine-params` document imports without a mapping. That is the round trip: `export engine --target generic` followed by `import scenario` rebuilds the model, clock, policy, initial state, and strategy.
+Both generic format identifiers, `idlekit.engine-params` and `idlekit.engine-params.extended`, import without a mapping. Run `export engine --target generic` followed by `import scenario` to rebuild the model, clock, policy, initial state and strategy.
 
 ### Mapping config
 
@@ -199,6 +199,10 @@ The example game rounds prices up to whole coins. Its `cafe.runtime` adapter fai
 
 ### Structured parameters and v1 compatibility
 
-Generic `idlekit.engine-params` v1 parameters may carry optional `encoding: "json"` with `type: "string"`: the value is JSON for an array, empty object, or null. Other object properties remain dotted paths. Import decodes only this explicit marker, so a genuine string such as `[1,2]` or `{}` remains a string. Existing scalar exports are unchanged. Older untagged exports cannot distinguish arrays from real strings: re-export the original scenario rather than guessing their types. Consumers using the older strict schema must adopt the updated optional field.
+Generic `idlekit.engine-params` v1 parameters can carry `encoding: "json"` with `type: "string"` for an array, object or null. Import decodes explicitly tagged values. A string such as `[1,2]` stays a string. For untagged arrays in older files, re-export the original scenario.
 
-Godot JSON/TRES emits tagged values as native arrays/objects/null. Unity JSON keeps JSON in `text` and adds `encoding` for tagged parameters; the parameter CSV adds an `encoding` column only when needed (scalar CSV headers stay unchanged). Only the generic document is accepted by automatic scenario import. Unity/Godot consumers must handle structured data for their own game; no new recipes are generated in their example runtime.
+The exporter selects `idlekit.engine-params.extended` when a wallet bucket, explicit highest balance, non-object initial variables or JSON Pointer keys require the extended reader. Use CLI 0.9.1 or later for these files. Earlier CLIs reject the format before writing a scenario. Wallet buckets and highest balances carry their exact scenario strings in `initial.walletBucket` and `initial.maxMoneyEver`.
+
+The optional field `parameterKeyFormat: "json-pointer"` applies to every key. For example, `/prices/tier.one` addresses the literal name `tier.one`, while `/prices/tier/one` addresses the nested property. A sole empty pointer represents an entire scalar, array or null plugin parameter value. Godot exposes the field as `parameter_key_format`. Unity JSON and parameter CSV use `parameterKeyFormat`. Unmarked files use dotted paths, including keys starting with a slash. An older export with conflicting paths must be regenerated from its source scenario to recover both values. [JSON Pointer syntax](https://www.rfc-editor.org/rfc/rfc6901)
+
+Godot JSON and TRES expose tagged values as native arrays, objects and null. Unity JSON keeps the JSON in `text` and supplies `encoding` for tagged parameters. Parameter CSV adds `encoding` for structured values and `parameterKeyFormat` for JSON Pointer keys. Ordinary scalar tables use the header `key,type,role,value`. Automatic scenario import accepts the generic document. Game code handles structured values according to the model.

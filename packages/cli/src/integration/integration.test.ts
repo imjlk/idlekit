@@ -80,6 +80,124 @@ describe("engine params helpers", () => {
     } as ScenarioV1["model"]);
     expect(scenario.initial.wallet.amount).toBe("5");
   });
+
+  it("preserves literal dots, empty names and pointer escapes in all engine targets", () => {
+    const scenario = importScenarioFromEngineParams(doc()).scenario;
+    const params = {
+      prices: { "tier.one": 3, tier: { one: 5 } },
+      "": { "": null }, "a/b~1": { "dots.here": [1, 2] }, "root.key": "[1,2]",
+    };
+    const exported = buildEngineParams({
+      scenario: { ...scenario, model: { ...scenario.model, params } }, registry: createModelRegistry([]),
+      scenarioHash: "0".repeat(64), cliVersion: "test", levels: 0,
+    });
+    expect(importScenarioFromEngineParams(exported).scenario.model.params).toEqual(params);
+    expect(exported.format).toBe("idlekit.engine-params.extended");
+    expect(exported.parameterKeyFormat).toBe("json-pointer");
+    expect(exported.parameters.map(param => param.key)).toEqual([
+      "//", "/a~1b~01/dots.here", "/prices/tier/one", "/prices/tier.one", "/root.key",
+    ]);
+    const godot = JSON.parse(emitGodotJson(exported));
+    expect(godot.parameter_key_format).toBe("json-pointer");
+    expect(godot.parameters["/prices/tier/one"]).toBe(5);
+    expect(godot.parameters["/prices/tier.one"]).toBe(3);
+    expect(emitGodotTres(exported)).toContain('parameter_key_format = "json-pointer"');
+    const unity = JSON.parse(emitUnityJson(exported));
+    expect(unity.parameterKeyFormat).toBe("json-pointer");
+    expect(unity.parameters.map((p: { key: string }) => p.key)).toEqual(exported.parameters.map(p => p.key));
+    expect(emitUnityCsv(exported)).toContain("/prices/tier.one,integer,other,3,,json-pointer");
+  });
+
+  it("reads slash and tilde literally in an unmarked v1 document", () => {
+    const parameters = [{ key: "/tiers~1.new", type: "integer", value: 7 }] as const;
+    expect(importScenarioFromEngineParams(doc({ parameters })).scenario.model.params).toEqual({ "/tiers~1": { new: 7 } });
+  });
+
+  it("preserves nonzero wallet buckets, peak balances and plugin root values", () => {
+    const source = importScenarioFromEngineParams(doc()).scenario;
+    for (const value of [[1, { price: "2" }], 0, false, "coins", null]) {
+      const initial = { ...source.initial, wallet: { ...source.initial.wallet, bucket: "0.125" }, maxMoneyEver: "9e400", vars: value };
+      const scenario = { ...source, initial, model: { ...source.model, params: value } };
+      const exported = buildEngineParams({ scenario, registry: createModelRegistry([]), scenarioHash: "0".repeat(64), cliVersion: "test", levels: 0 });
+      const restored = importScenarioFromEngineParams(exported).scenario;
+      expect(restored.initial).toEqual(initial);
+      expect(restored.model.params).toEqual(value);
+      expect(exported.format).toBe("idlekit.engine-params.extended");
+      expect(exported.parameters.map(p => p.key)).toEqual([""]);
+      const godot = JSON.parse(emitGodotJson(exported));
+      expect(godot.initial_vars).toEqual(value);
+      expect(godot.initial_wallet_bucket_text).toBe("0.125");
+      expect(godot.initial_max_money_ever_text).toBe("9e400");
+      const unity = JSON.parse(emitUnityJson(exported));
+      expect(JSON.parse(unity.initialVarsJson)).toEqual(value);
+      expect(unity.initialWalletBucketText).toBe("0.125");
+      expect(unity.initialMaxMoneyEverText).toBe("9e400");
+    }
+  });
+
+  it("rejects an unrecognized engine document version before importing", () => {
+    const future = { ...doc(), formatVersion: 99 } as unknown as EngineParamsV1;
+    expect(() => importScenarioFromEngineParams(future)).toThrow("Unsupported engine parameter format version");
+  });
+
+  it("marks each initial-state extension even when every parameter has a simple name", () => {
+    const source = importScenarioFromEngineParams(doc()).scenario;
+    const exportInitial = (initial: ScenarioV1["initial"]) => buildEngineParams({
+      scenario: { ...source, initial }, registry: createModelRegistry([]),
+      scenarioHash: "0".repeat(64), cliVersion: "test", levels: 0,
+    });
+    expect(exportInitial(source.initial).format).toBe(ENGINE_PARAMS_FORMAT);
+    for (const initial of [
+      { ...source.initial, wallet: { ...source.initial.wallet, bucket: "0.25" } },
+      { ...source.initial, maxMoneyEver: "15" },
+      { ...source.initial, vars: [1, 2] },
+    ]) {
+      const exported = exportInitial(initial);
+      expect(exported.format).toBe("idlekit.engine-params.extended");
+      expect(importScenarioFromEngineParams(exported).scenario.initial).toEqual(initial);
+    }
+  });
+
+  it("uses the v1 JSON value encoding for a nested object with literal property names", () => {
+    const scenario = importScenarioFromEngineParams(doc()).scenario;
+    const prices = { "tier.one": 3, tier: { one: 5 }, "": null };
+    const params = { shop: { prices }, rewards: { daily: 2 } };
+    const exported = buildEngineParams({
+      scenario: { ...scenario, model: { ...scenario.model, params } }, registry: createModelRegistry([]),
+      scenarioHash: "0".repeat(64), cliVersion: "test", levels: 0,
+    });
+    expect(exported.parameterKeyFormat).toBeUndefined();
+    expect(exported.parameters).toEqual([
+      { key: "rewards.daily", type: "integer", value: 2 },
+      { key: "shop.prices", type: "string", encoding: "json", value: JSON.stringify(prices) },
+    ]);
+    expect(importScenarioFromEngineParams(exported).scenario.model.params).toEqual(params);
+    expect(JSON.parse(emitGodotJson(exported)).parameters["shop.prices"]).toEqual(prices);
+  });
+
+  it("rejects duplicate paths and collisions between branches and explicit values in either order", () => {
+    const parent = { key: "prices", type: "string", encoding: "json", value: "{}" } as const;
+    const child = { key: "prices.tier", type: "integer", value: 3 } as const;
+    for (const parameters of [[parent, child], [child, parent], [child, child]]) {
+      expect(() => importScenarioFromEngineParams(doc({ parameters }))).toThrow("Conflicting engine parameter path");
+    }
+    const root = { ...parent, key: "" };
+    const nested = { ...child, key: "/prices" };
+    for (const parameters of [[root, nested], [nested, root], [root, root]]) {
+      expect(() => importScenarioFromEngineParams(doc({ parameterKeyFormat: "json-pointer", parameters })))
+        .toThrow("the root must be the only JSON Pointer");
+    }
+  });
+
+  it("rejects malformed pointer keys and unsupported key formats", () => {
+    for (const key of ["amount", "/bad~", "/bad~2"]) {
+      const parameters = [{ key, type: "integer", value: 1 }] as const;
+      expect(() => importScenarioFromEngineParams(doc({ parameterKeyFormat: "json-pointer", parameters })))
+        .toThrow("Invalid JSON Pointer");
+    }
+    const unknown = { ...doc(), parameterKeyFormat: "unknown" } as unknown as EngineParamsV1;
+    expect(() => importScenarioFromEngineParams(unknown)).toThrow("Unsupported parameter key format");
+  });
   it("round-trips structured values without interpreting JSON-looking strings", () => {
     const scenario = importScenarioFromEngineParams(doc()).scenario;
     const params = { recipes: [{ timeSec: 1, nested: { enabled: true } }], empty: {}, nil: null, nested: { empty: {}, values: ["1", 2, false, null] }, label: '[{"timeSec":1}]', objectText: '{"enabled":true}', nullText: "null" };

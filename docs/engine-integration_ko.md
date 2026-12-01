@@ -43,7 +43,7 @@ idk export engine scenario.json --target unity --file-format csv --csv-table lev
 - `levels`는 idlekit 모델이 직접 계산한 레벨 테이블이다. 보유 수마다 다음 유닛 가격, 그 레벨까지 쓴 총액, 초당 수입이 있다. 값이 float64 범위를 벗어나면 note와 함께 일찍 끝난다.
 - `initial`, `clock`, `policy`, `strategy`는 나머지 시나리오를 담아서 `idk import scenario`가 다시 만들 수 있다.
 
-플러그인 모델은 파라미터를 점 표기 평탄 키(`upgrade.growth`)와 note로 export한다. 곡선과 레벨 테이블은 내장 `linear` 모델에서만 계산한다.
+플러그인 모델은 보통 `upgrade.growth` 같은 점 표기 키를 내보낸다. 중첩 객체 안에 빈 이름이나 점이 들어간 이름이 있으면 해당 객체를 JSON 값으로 기록한다. 최상위 파라미터 이름이 이 조건에 해당하면 문서 전체에 JSON Pointer 키를 사용한다. 곡선과 레벨 테이블은 내장 `linear` 모델에서만 계산한다.
 
 ### Godot
 
@@ -70,7 +70,7 @@ idk import scenario levels.csv --mapping levels.mapping.json --out scenario.json
 idk validate scenario.json
 ```
 
-`idlekit.engine-params` 문서는 매핑 없이 import된다. 이것이 왕복 경로다. `export engine --target generic` 다음 `import scenario`가 모델, clock, policy, 초기 상태, strategy를 다시 만든다.
+`idlekit.engine-params`와 `idlekit.engine-params.extended`는 매핑 없이 가져올 수 있다. `export engine --target generic` 다음에 `import scenario`를 실행하면 모델, 시계, 정책, 초기 상태와 전략을 복원한다.
 
 ### 매핑 설정
 
@@ -199,6 +199,10 @@ JSON 보고서는 [schemas/runtime.verify.output.schema.json](./schemas/runtime.
 
 ### 구조화 파라미터와 v1 호환성
 
-일반 `idlekit.engine-params` v1 파라미터에는 `type: "string"`과 함께 선택적인 `encoding: "json"`을 사용할 수 있다. 값은 배열·빈 객체·null의 JSON이며, 나머지 객체 속성은 점 경로로 유지한다. import는 이 표시가 있는 값만 복원하므로 `[1,2]`, `{}` 같은 실제 문자열은 문자열로 유지된다. 기존 스칼라 출력은 바뀌지 않는다. 예전의 표시 없는 출력은 배열과 실제 문자열을 구분할 수 없으므로 추측하여 변환하지 말고 원본 시나리오에서 다시 export한다. 예전 strict 스키마를 쓰는 소비자는 선택 필드가 추가된 스키마로 갱신해야 한다.
+일반 `idlekit.engine-params` v1 파라미터는 배열·객체·null을 `type: "string"`, `encoding: "json"`으로 기록할 수 있다. 가져오기는 이 표시가 있는 값만 복원한다. `[1,2]` 같은 문자열은 그대로 읽는다. 예전 파일에 표시 없이 저장된 배열을 복원하려면 원본 시나리오에서 다시 내보낸다.
 
-Godot JSON/TRES는 표시된 값을 네이티브 배열·객체·null로 출력한다. Unity JSON은 `text`에 JSON을 보존하고 해당 파라미터에만 `encoding`을 추가한다. 파라미터 CSV도 필요할 때만 `encoding` 열을 추가하므로 스칼라 CSV 헤더는 유지된다. 자동 시나리오 import는 일반 문서만 받는다. Unity/Godot 소비자는 게임에 맞는 구조화 데이터 처리가 필요하며 예제 런타임에 새 제작 로직을 생성하지는 않는다.
+지갑의 누적 잔액, 명시한 역대 최고 잔액, 객체 이외 형태의 초기 변수 또는 JSON Pointer 키를 보존해야 하면 `idlekit.engine-params.extended` 형식으로 내보낸다. 이 파일은 CLI 0.9.1 이상에서 읽는다. 이전 CLI는 시나리오를 쓰기 전에 이 형식을 거부한다. `initial.walletBucket`과 `initial.maxMoneyEver`는 시나리오의 금액 문자열을 그대로 보존한다.
+
+문서의 `parameterKeyFormat: "json-pointer"`는 모든 키에 적용된다. `/prices/tier.one`은 이름이 `tier.one`인 속성을, `/prices/tier/one`은 중첩 속성을 가리킨다. 단독으로 쓰인 빈 포인터는 플러그인 파라미터 전체가 스칼라·배열·null인 경우 그 값을 나타낸다. Godot에서는 `parameter_key_format`, Unity JSON과 파라미터 CSV에서는 `parameterKeyFormat`으로 읽는다. 표시가 없는 파일은 슬래시로 시작하는 키도 점 표기법으로 읽는다. 예전 파일에서 경로가 충돌한 값을 복원하려면 원본 시나리오에서 다시 내보낸다. [JSON Pointer 문법](https://www.rfc-editor.org/rfc/rfc6901)
+
+Godot JSON과 TRES는 표시된 값을 네이티브 배열·객체·null로 출력한다. Unity JSON은 `text`에 JSON을 보존하고 해당 파라미터에 `encoding`을 기록한다. 파라미터 CSV에는 구조화된 값이 있으면 `encoding` 열이, JSON Pointer 키를 쓰면 `parameterKeyFormat` 열이 추가된다. 일반 스칼라 표의 헤더는 `key,type,role,value`다. 자동 시나리오 가져오기는 일반 문서를 읽는다. 게임 코드는 모델에 맞게 구조화된 값을 처리한다.

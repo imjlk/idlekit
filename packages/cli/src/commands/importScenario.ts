@@ -6,7 +6,7 @@ import { z } from "zod";
 import { loadRegistriesFromFlags, pluginOptions } from "./_shared/plugin";
 import { cliError, scenarioInvalidError, usageError } from "../errors";
 import { printNextSteps } from "../io/nextSteps";
-import { assertOutputNotInput } from "../io/writeOutput";
+import { resolveScenarioOutputs } from "../io/writeOutput";
 import { readTextFile, writeStdout, writeTextFile } from "../runtime/bun";
 import { isEngineParamsDocument } from "../integration/engineParams";
 import {
@@ -87,18 +87,17 @@ export default defineCommand({
 
     const body = `${JSON.stringify(result.scenario, null, 2)}\n`;
     const protectedInputs = [tablePath, ...(flags.mapping ? [flags.mapping] : [])];
-    if (flags["report-out"]) {
-      const reportAbs = await assertOutputNotInput(flags["report-out"], { protectedInputs });
-      await writeTextFile(reportAbs, `${JSON.stringify(result.report, null, 2)}\n`);
+    const { scenarioOut, reportOut } = await resolveScenarioOutputs(flags.out, flags["report-out"], protectedInputs);
+    if (reportOut) {
+      await writeTextFile(reportOut, `${JSON.stringify(result.report, null, 2)}\n`);
     }
-    if (!flags.out) {
+    if (!scenarioOut) {
       await writeStdout(body);
       for (const warning of result.report.warnings) console.warn(`[warn] ${warning}`);
       return;
     }
-    const abs = await assertOutputNotInput(flags.out, { protectedInputs });
-    await writeTextFile(abs, body);
-    console.log(`Wrote scenario ${result.report.scenarioId} (${result.report.model}) to ${abs}`);
+    await writeTextFile(scenarioOut, body);
+    console.log(`Wrote scenario ${result.report.scenarioId} (${result.report.model}) to ${scenarioOut}`);
     for (const fit of Object.entries(result.report.fits)) {
       const [name, f] = fit;
       if (!f) continue;

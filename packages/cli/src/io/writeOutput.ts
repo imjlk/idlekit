@@ -5,6 +5,7 @@ import type { OutputMeta } from "./outputMeta";
 import { writeStdout, writeTextFile } from "../runtime/bun";
 import { invocationInputCandidates } from "../runtime/invocation";
 import { displayDecimals } from "./displayNumber";
+import { ancestorFile, sameFile as sameFileTarget } from "./fileTargets";
 
 export type OutputFormat = "json" | "md" | "csv";
 
@@ -113,6 +114,22 @@ export async function assertOutputNotInput(
     }
   }
   return abs;
+}
+
+/** Validate both destinations before either the scenario or its report is written. */
+export async function resolveScenarioOutputs(
+  scenarioPath: string | undefined,
+  reportPath: string | undefined,
+  protectedInputs: readonly string[],
+): Promise<{ scenarioOut?: string; reportOut?: string }> {
+  const scenarioOut = scenarioPath ? await assertOutputNotInput(scenarioPath, { protectedInputs }) : undefined;
+  const reportOut = reportPath ? await assertOutputNotInput(reportPath, { protectedInputs }) : undefined;
+  if (scenarioOut && reportOut && (
+    sameFileTarget(scenarioOut, reportOut) || ancestorFile(scenarioOut, reportOut) || ancestorFile(reportOut, scenarioOut)
+  )) {
+    throw usageError("Scenario and report outputs must name separate files, each with directory parents.");
+  }
+  return { scenarioOut, reportOut };
 }
 
 export async function writeOutput(args: {
