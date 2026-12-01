@@ -146,6 +146,8 @@ describe("CI and release workflow layout", () => {
     expect(install?.run).not.toContain("releases/latest");
     expect(install?.run).not.toContain("raw.githubusercontent.com");
     expect(install?.run).toContain("releases/download/v${BINSTALL_VERSION}/");
+    expect(install?.run).toContain("--retry 3 --retry-all-errors");
+    expect(install?.run).toContain("?run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}");
     expect(install?.run).toContain("sha256sum -c -");
     expect(install?.run?.match(/sha256=[0-9a-f]{64} ;;/g)).toHaveLength(2);
     expect(sampoInstall?.if).toBe("inputs.sampo-github-action != ''");
