@@ -11,7 +11,7 @@ import { loadRegistriesFromFlags, pluginOptions } from "./_shared/plugin";
 import { scenarioInvalidError, usageError } from "../errors";
 import { buildOutputMeta } from "../io/outputMeta";
 import { readScenarioFile } from "../io/readScenario";
-import { assertOutputNotInput, writeOutput } from "../io/writeOutput";
+import { resolveScenarioOutputs, writeOutput } from "../io/writeOutput";
 import { writeTextFile } from "../runtime/bun";
 import {
   assertDesignParameterPaths,
@@ -149,9 +149,9 @@ export default defineCommand({
     if (!valid.ok || !valid.scenario) throw scenarioInvalidError(valid.issues);
     const spec = await readDesignStudySpec(flags.spec);
     assertDesignParameterPaths(valid.scenario, spec);
-    const writeBest = flags["write-best"]
-      ? await assertOutputNotInput(flags["write-best"], { protectedInputs: [scenarioPath, flags.spec] })
-      : undefined;
+    const { scenarioOut: writeBest, reportOut } = await resolveScenarioOutputs(
+      flags["write-best"], flags.out, [scenarioPath, flags.spec],
+    );
     const evaluate = createDesignEvaluator({
       scenario: valid.scenario,
       spec,
@@ -203,7 +203,7 @@ export default defineCommand({
     }
     await writeOutput({
       format: flags.format,
-      outPath: flags.out,
+      outPath: reportOut,
       data: flags.format === "md" ? renderOptimizeMarkdown(scenarioPath, output) : output,
       meta: buildOutputMeta({ command: "optimize", scenarioPath, scenario: valid.scenario, seed: flags.seed }),
     });

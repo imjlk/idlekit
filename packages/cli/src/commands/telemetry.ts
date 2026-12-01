@@ -7,7 +7,7 @@ import {
 import { defineCommand, option } from "../runtime/command";
 import { scenarioInvalidError, usageError } from "../errors";
 import { buildOutputMeta } from "../io/outputMeta";
-import { assertOutputNotInput, writeOutput } from "../io/writeOutput";
+import { resolveScenarioOutputs, writeOutput } from "../io/writeOutput";
 import { readScenarioFile } from "../io/readScenario";
 import { writeTextFile } from "../runtime/bun";
 import { loadCohortBatches, selectCohort } from "../lib/cohortBatch";
@@ -126,10 +126,9 @@ export const telemetryPatchCommand = defineCommand({
     const loaded = await loadCohortBatches(positional, flags["input-format"]);
     const cohort = selectCohort(loaded, flags.cohort);
     const protectedInputs = [...loaded.sources, resolve(flags.scenario)];
-    const scenarioOut = flags["scenario-out"] ? await assertOutputNotInput(flags["scenario-out"], { protectedInputs }) : undefined;
-    if (scenarioOut && flags.out && resolve(flags.out) === scenarioOut) throw usageError("--out and --scenario-out must be different paths");
     const document = await readScenarioFile(flags.scenario);
     const registries = await loadRegistriesFromFlags(flags);
+    const { scenarioOut, reportOut } = await resolveScenarioOutputs(flags["scenario-out"], flags.out, protectedInputs);
     const valid = validateScenarioV1(document, registries.modelRegistry, registries.strategyRegistry);
     if (!valid.ok || !valid.scenario) throw scenarioInvalidError(valid.issues, flags.scenario);
     let update: ReturnType<typeof planScenarioRetentionUpdate>;
@@ -156,7 +155,7 @@ export const telemetryPatchCommand = defineCommand({
       changes: update.changes, validation, scenarioOut: update.scenario && scenarioOut ? scenarioOut : null, seed, diff,
     };
     await writeOutput({
-      format: flags.format, outPath: flags.out, protectedInputs,
+      format: flags.format, outPath: reportOut, protectedInputs,
       data: flags.format === "md" ? renderPatchMarkdown(output) : { ok: true, ...output },
       meta: telemetryMeta("telemetry.patch", { cohort: cohort.id, observation: cohort.observation }, valid.scenario, flags.scenario),
     });

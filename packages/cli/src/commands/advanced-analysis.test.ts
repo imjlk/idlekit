@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { resolve } from "path";
 import { parseDesignStudySpec } from "../lib/designStudy";
-import { createTempDir, readJson, removePath, runCliFailure, runCliJson, writeText } from "../testkit/bun";
+import { createTempDir, readJson, readText, removePath, runCliFailure, runCliJson, writeText } from "../testkit/bun";
 
 const FORGE = "../../examples/tutorials/26-exponential-forge-v1.json";
 const PRESTIGE = "../../examples/tutorials/27-prestige-loop-v1.json";
@@ -95,6 +95,15 @@ describe("advanced analysis commands", () => {
   it("optimize refuses to overwrite its inputs", () => {
     const failed = runCliFailure(["optimize", FORGE, "--spec", specPath, "--max-runs", "2", "--write-best", specPath]);
     expect(failed.exitCode).not.toBe(0);
+  });
+
+  it("checks both optimize outputs before replacing the best scenario", async () => {
+    const best = resolve(dir, "preserved-best.json");
+    await writeText(best, "previous best");
+    for (const report of [best, specPath]) {
+      runCliFailure(["optimize", FORGE, "--spec", specPath, "--max-runs", "2", "--write-best", best, "--out", report]);
+      expect(await readText(best)).toBe("previous best");
+    }
   });
 
   it("optimizes and screens existing recipe and generator array parameters", async () => {

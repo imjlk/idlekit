@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { mkdir, readdir, symlink } from "node:fs/promises";
 import { resolve } from "path";
 import Ajv2020 from "ajv/dist/2020";
 import {
@@ -96,6 +97,29 @@ describe("idk export engine", () => {
 });
 
 describe("idk import scenario", () => {
+  it("keeps new scenario and report paths distinct through directory aliases", async () => {
+    const dir = await createTempDir("idk-import-aliased-outputs");
+    try {
+      const files = resolve(dir, "files");
+      const alias = resolve(dir, "alias");
+      await mkdir(files);
+      await symlink(files, alias, process.platform === "win32" ? "junction" : "dir");
+      const input = resolve(EXAMPLE, "cafe.engine-params.json");
+      const out = resolve(files, "new/scenario.json");
+      for (const report of [resolve(alias, "new/scenario.json"), resolve(alias, "new"), resolve(alias, "new/scenario.json/report")]) {
+        runCliFailure(["import", "scenario", input, "--out", out, "--report-out", report]);
+        expect(await readdir(files)).toEqual([]);
+      }
+      const report = resolve(alias, "new/report.json");
+      runCli(["import", "scenario", input, "--out", out, "--report-out", report]);
+      expect((await readJson<{ meta: { id: string } }>(out)).meta.id).toBe(
+        (await readJson<{ scenarioId: string }>(report)).scenarioId,
+      );
+    } finally {
+      await removePath(dir);
+    }
+  });
+
   it("checks scenario and report destinations before replacing either file", async () => {
     const dir = await createTempDir("idk-import-destinations");
     try {
