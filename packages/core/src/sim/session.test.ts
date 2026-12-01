@@ -4,7 +4,7 @@ import { mergeObservations } from "./observation";
 import { simulateMonteCarlo } from "./monteCarlo";
 import { applyOfflineSeconds } from "./offline";
 import { runScenario } from "./simulator";
-import { sessionClockContract, simulateSessionPattern, type SessionPatternSpec, type SessionRunResult } from "./session";
+import { sessionActiveBlocks, sessionClockContract, simulateSessionPattern, type SessionPatternSpec, type SessionRunResult } from "./session";
 import { createScriptedStrategy } from "./strategy/scripted";
 import type { Action, CompiledScenario, Model, SimState } from "./types";
 import type { Strategy } from "./strategy/types";
@@ -26,6 +26,17 @@ function makeState(): SimState<number, UnitCode, Vars> {
 }
 
 describe("simulateSessionPattern", () => {
+  it.each([0.5, 1.5, 0, -1, Number.NaN])("rejects preset day count %p", (days) => {
+    expect(() => runPattern(clockScenario({ maxSteps: 1 }), { id: "always-on", days }))
+      .toThrow("session days must be a positive integer");
+  });
+
+  it("rejects an unrecognized preset before simulating any offline time", () => {
+    const pattern = { id: "twice_daily", days: 1 } as unknown as SessionPatternSpec;
+    expect(sessionActiveBlocks(pattern)).toEqual([]);
+    expect(() => runPattern(clockScenario({ offline: { maxSec: 0 } }), pattern)).toThrow("unknown session preset");
+  });
+
   it("is deterministic for a fixed pattern and seed", () => {
     const E = createNumberEngine();
     const model: Model<number, UnitCode, Vars> = {
@@ -187,7 +198,7 @@ function runPattern(
  * @evidence ./session.ts#assertSessionSchedule An empty schedule, a negative offset, a negative duration, and overlapping blocks throw, and a 12-hour offset block starts on wall time 43200.
  * @evidenceReview ./session.ts#assertSessionSchedule #86f2edc Re-read assertSessionSchedule: days must be a positive integer, the list must be non-empty, each day an integer >= 0, each offset finite and >= 0, each duration finite and > 0, no block may end past the horizon, and sorted blocks may not overlap. Ran this function: the empty, negative offset, negative duration, and overlap cases threw those messages, and the 12-hour block ran after a 43200s offline segment.
  * @evidence ./session.ts#simulateSessionPattern A 12-hour gap with a 1-hour cap stays elapsed 43200 and credited 3600, presets keep the 86400 horizon, until and goals stop before the next block, and maxSteps cuts each active block without ending the session.
- * @evidenceReview ./session.ts#simulateSessionPattern #a22fdb1 The active-day count follows the stepped part of each ordered block. The new boundary tests got three distinct days across four visits, one day when a three-second visit had a one-step budget at 23:59:59, two days without the cap, and zero for an initial stop. A gap before a scheduled block passes a copy of that block to the preparer; the horizon passes null. The loop checks for a stop before starting the scheduled block. An optional offline preparer selects the gap model, tick step and credit policy before applyOfflineSeconds; the selected policy also controls partial-stop wall inversion, and a replacement model receives only its declared clocks. The default path preserves the segment policy and model. Re-ran the session clock and callback tests with the offline preparation regressions: 59 tests passed, including dynamic caps across two gaps and no transition on zero credit or an initial goal. The unchanged session accounting below still applies: action rows add prior active and credited offline tick seconds to each segment-local elapsed time; it rejects a non-integer trace budget for the whole session, counts a trace point shared by adjacent blocks once in traceLog, runs offline gaps through applyOfflineSeconds up to each scheduled wall start, ends a gap cut by until or a goal at the smallest absence whose cap- and decay-adjusted reward reaches the stepped reward, reading that stop from the runner's own stop call on the gap's end state so a gap with no effective seconds, or one that used them all, is cut too, runs each block through runScenario with that block's duration and counts its active seconds as tick seconds from the run's stop record, keeps state.t as reward time, passes each segment only the goals not yet reached, as copies that answer once per committed state, so the segment recorder and the session stop read one answer, each on its own clone of the state, and a reached goal is not read again in a later segment, passes every segment the caller's observer and one shared observation options object whose ledger makes the caller's milestone and goal caps, drop counts, and observer notifications cover the session, so a key or goal is retained, dropped, and told once per session, leaves a goal dropped under the goal cap out of the merged goals instead of listing it unreached from an earlier segment, stops on until or once every goal is reached, classifying each segment's stop from the runner's last stop call instead of calling until again, reads until once per committed state, on a clone of that state like a goal, so the next segment does not read the state it starts from again and a write inside until does not reach the economy, counts budget stops per block and ends a cut block's wall time and elapsed seconds at its planned end while crediting only the simulated seconds, merges segment observations, feeds offline and active action rows, with each child's dropped count, into one session action log, and records on each segment the clock view its model read when the model declares clocks.respondsTo, and none otherwise. Ran this function: offline-heavy elapsed 86400 with 3600 credited and 82500 lost, early until and goal stopped at t 10 after one block, and maxSteps 2 gave two budget stops, the first ending at wall 110 with 10 elapsed and 2 credited, with the session ending on the 86400 horizon. An until that holds only once stopped an active block at t 10 and a 12-hour gap at wall 1000. An until that holds only on its second read of a state ran both 60-second blocks to the 86400 horizon, and until t >= 60 stopped at the end of the first block. A goal that holds only on its second call stopped the session at t 1 and was recorded reached at t 1 after two calls. A goal reached at t 10 was not read past t 10 while a second goal stayed open to t 500, and the merged observation kept it reached at t 10. A level-1 milestone and a goal met at t 10 reached the observer once each across five segments. An allow policy's offline automation buy at t 0 led the session action log ahead of the three active rows at t 1, with totalSeen 4 under maxActions 10. A model declaring all three clocks kept on its 12-hour gap segment the wall 0 to 43200 view it read and on the next block wall 43200, reward 3600, active 0; an undeclared model's segments carried none.
+ * @evidenceReview ./session.ts#simulateSessionPattern #858b4ba The runner uses sessionActiveBlocks for preset validation and measures wall intervals from schedule offsets. Two adjacent one-second visits stepped in tenths produced only the trailing gap. The 0.03125-second gap at a clock origin of 1e15 reached preparation, and an early stop after one 0.1-second tick reported that same elapsed duration. The active-day count follows the stepped part of each ordered block. The new boundary tests got three distinct days across four visits, one day when a three-second visit had a one-step budget at 23:59:59, two days without the cap, and zero for an initial stop. A gap before a scheduled block passes a copy of that block to the preparer; the horizon passes null. The loop checks for a stop before starting the scheduled block. An optional offline preparer selects the gap model, tick step and credit policy before applyOfflineSeconds; the selected policy also controls partial-stop wall inversion, and a replacement model receives only its declared clocks. The default path preserves the segment policy and model. Re-ran the session clock and callback tests with the offline preparation regressions: 59 tests passed, including dynamic caps across two gaps and no transition on zero credit or an initial goal. The unchanged session accounting below still applies: action rows add prior active and credited offline tick seconds to each segment-local elapsed time; it rejects a non-integer trace budget for the whole session, counts a trace point shared by adjacent blocks once in traceLog, runs offline gaps through applyOfflineSeconds up to each scheduled wall start, ends a gap cut by until or a goal at the smallest absence whose cap- and decay-adjusted reward reaches the stepped reward, reading that stop from the runner's own stop call on the gap's end state so a gap with no effective seconds, or one that used them all, is cut too, runs each block through runScenario with that block's duration and counts its active seconds as tick seconds from the run's stop record, keeps state.t as reward time, passes each segment only the goals not yet reached, as copies that answer once per committed state, so the segment recorder and the session stop read one answer, each on its own clone of the state, and a reached goal is not read again in a later segment, passes every segment the caller's observer and one shared observation options object whose ledger makes the caller's milestone and goal caps, drop counts, and observer notifications cover the session, so a key or goal is retained, dropped, and told once per session, leaves a goal dropped under the goal cap out of the merged goals instead of listing it unreached from an earlier segment, stops on until or once every goal is reached, classifying each segment's stop from the runner's last stop call instead of calling until again, reads until once per committed state, on a clone of that state like a goal, so the next segment does not read the state it starts from again and a write inside until does not reach the economy, counts budget stops per block and ends a cut block's wall time and elapsed seconds at its planned end while crediting only the simulated seconds, merges segment observations, feeds offline and active action rows, with each child's dropped count, into one session action log, and records on each segment the clock view its model read when the model declares clocks.respondsTo, and none otherwise. Ran this function: offline-heavy elapsed 86400 with 3600 credited and 82500 lost, early until and goal stopped at t 10 after one block, and maxSteps 2 gave two budget stops, the first ending at wall 110 with 10 elapsed and 2 credited, with the session ending on the 86400 horizon. An until that holds only once stopped an active block at t 10 and a 12-hour gap at wall 1000. An until that holds only on its second read of a state ran both 60-second blocks to the 86400 horizon, and until t >= 60 stopped at the end of the first block. A goal that holds only on its second call stopped the session at t 1 and was recorded reached at t 1 after two calls. A goal reached at t 10 was not read past t 10 while a second goal stayed open to t 500, and the merged observation kept it reached at t 10. A level-1 milestone and a goal met at t 10 reached the observer once each across five segments. An allow policy's offline automation buy at t 0 led the session action log ahead of the three active rows at t 1, with totalSeen 4 under maxActions 10. A model declaring all three clocks kept on its 12-hour gap segment the wall 0 to 43200 view it read and on the next block wall 43200, reward 3600, active 0; an undeclared model's segments carried none.
  * @evidence ./offline.ts#resolveOfflineActionPolicy Policy none keeps the scripted cursor at 1, legacy-all moves it to 3, and allow applies only the automation buy.
  * @evidenceReview ./offline.ts#resolveOfflineActionPolicy #ca047be Re-read resolveOfflineActionPolicy: useStrategy false and policy none never call the strategy, allow keeps the policy, and allow and legacy-all call the strategy only when the scenario has one. Ran this function: none left the scripted cursor at 1 and bought once, legacy-all reached cursor 3 with one prestige, and allow applied the automation buy only.
  */
@@ -954,6 +965,49 @@ describe("session active days", () => {
     const session = runPattern(clockScenario({ until: () => true }), { id: "always-on", days: 2 });
     expect(session.summary.activeSec).toBe(0);
     expect(session.summary.activeDays).toBe(0);
+  });
+});
+
+describe("session wall time", () => {
+  it("keeps consecutive completed blocks adjacent after fractional ticks", () => {
+    const base = clockScenario({ offline: { maxSec: 0 } });
+    const gaps: number[] = [];
+    const result = simulateSessionPattern({
+      scenario: { ...base, run: { ...base.run, stepSec: 0.1 } },
+      pattern: { id: "always-on", days: 1, schedule: [
+        { day: 0, startOffsetSec: 0, durationSec: 1 },
+        { day: 0, startOffsetSec: 1, durationSec: 1 },
+      ] },
+      prepareOffline: ({ seconds }) => { gaps.push(seconds); return {}; },
+    });
+    expect(gaps).toEqual([86398]);
+    expect(result.segments.map(segment => segment.clock.elapsedSec)).toEqual([1, 1, 86398]);
+  });
+
+  it("retains a scheduled gap shorter than the spacing between absolute timestamps", () => {
+    const base = clockScenario({ offline: { maxSec: 0 } });
+    const gaps: number[] = [];
+    const result = simulateSessionPattern({
+      scenario: { ...base, initial: { ...base.initial, t: 1e15 } },
+      pattern: { id: "always-on", days: 1, schedule: [
+        { day: 0, startOffsetSec: 0, durationSec: 0.125 },
+        { day: 0, startOffsetSec: 0.15625, durationSec: 0.125 },
+      ] },
+      prepareOffline: ({ seconds }) => { gaps.push(seconds); return {}; },
+    });
+    expect(gaps).toEqual([0.03125, 86399.71875]);
+    expect(result.segments[1]?.wallStartT).toBe(1e15 + 0.125);
+    expect(result.segments[1]?.clock.elapsedSec).toBe(0.03125);
+    expect(result.summary.elapsedSec).toBe(86400);
+  });
+
+  it("reports only the stepped wall duration when a visit stops early", () => {
+    const base = clockScenario({ income: 1, until: state => state.wallet.money.amount >= 0.1 });
+    const scenario = { ...base, initial: { ...base.initial, t: 1e15 }, run: { ...base.run, stepSec: 0.1 } };
+    const result = runPattern(scenario, { id: "always-on", days: 1 });
+    expect(result.summary.stop.reason).toBe("until");
+    expect(result.summary.elapsedSec).toBe(0.1);
+    expect(result.segments[0]?.clock.elapsedSec).toBe(0.1);
   });
 });
 
