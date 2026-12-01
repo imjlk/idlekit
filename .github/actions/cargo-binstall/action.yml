@@ -2,7 +2,18 @@ name: Pinned cargo-binstall
 description: >-
   Install a checksum-verified cargo-binstall before the Sampo action. The action installs
   cargo-binstall only when none is on PATH, from an installer script on the cargo-binstall
-  main branch that downloads releases/latest.
+  main branch that downloads releases/latest. With `sampo-github-action`, it also installs
+  that sampo-github-action release with retries, so a slow GitHub API answer during the
+  action's own install (cargo-binstall resolve timeout, exit 94) does not fail the job;
+  the Sampo action then finds the version already installed and skips its install.
+
+inputs:
+  sampo-github-action:
+    description: >-
+      The sampo-github-action version the next Sampo step pins (its `# action X.Y.Z` comment).
+      Empty installs cargo-binstall only.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -31,3 +42,27 @@ runs:
         version=$("$dir/cargo-binstall" -V)
         [[ "$version" == *"$BINSTALL_VERSION"* ]] || { echo "unexpected cargo-binstall version: $version" >&2; exit 1; }
         echo "$dir" >> "$GITHUB_PATH"
+
+    - name: Install sampo-github-action with retries
+      if: inputs.sampo-github-action != ''
+      shell: bash
+      env:
+        SAMPO_ACTION_VERSION: ${{ inputs.sampo-github-action }}
+        # Without a token cargo-binstall checks the release on api.github.com anonymously, from a
+        # runner IP that shares its rate limit; those checks are what time out (exit 94).
+        GITHUB_TOKEN: ${{ github.token }}
+        BINSTALL_STRATEGIES: crate-meta-data
+        BINSTALL_DISABLE_TELEMETRY: "true"
+      run: |
+        set -euo pipefail
+        [[ "$SAMPO_ACTION_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "sampo-github-action must be X.Y.Z, got: $SAMPO_ACTION_VERSION" >&2; exit 1; }
+        for attempt in 1 2 3; do
+          if cargo-binstall --no-confirm --version "$SAMPO_ACTION_VERSION" sampo-github-action; then
+            exit 0
+          fi
+          (( attempt == 3 )) && break
+          echo "sampo-github-action install attempt $attempt failed; retrying in $(( attempt * 20 ))s" >&2
+          sleep $(( attempt * 20 ))
+        done
+        echo "sampo-github-action $SAMPO_ACTION_VERSION did not install after 3 attempts" >&2
+        exit 1
