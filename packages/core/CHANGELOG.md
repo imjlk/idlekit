@@ -1,5 +1,12 @@
 # @idlekit/core
 
+## 0.9.1 — 2026-12-01
+
+### Patch changes
+
+- [3595391](https://github.com/imjlk/idlekit/commit/3595391c5a516a947b2a42cca70623c4ada8a91a) Preserve shared Date and RegExp keys and sparse array slots when cloning simulation state for offline preparation and Monte Carlo draws. — Thanks @imjlk!
+- [3595391](https://github.com/imjlk/idlekit/commit/3595391c5a516a947b2a42cca70623c4ada8a91a) Reject unknown session presets and invalid preset day counts. Schedule offline settlement from relative offsets so consecutive visits stay adjacent and short gaps keep their duration even with a large starting clock. — Thanks @imjlk!
+
 ## 0.9.0 — 2026-11-28
 
 ### Minor changes
