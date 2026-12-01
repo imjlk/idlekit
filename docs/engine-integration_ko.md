@@ -203,4 +203,4 @@ JSON 보고서는 [schemas/runtime.verify.output.schema.json](./schemas/runtime.
 
 문서에 `parameterKeyFormat: "json-pointer"`가 있으면 모든 파라미터 키에 적용된다. 예를 들어 `/prices/tier.one`은 이름이 `tier.one`인 속성을, `/prices/tier/one`은 중첩 속성을 가리킨다. Godot에서는 `parameter_key_format`, Unity JSON과 파라미터 CSV에서는 `parameterKeyFormat`으로 읽는다. 이 필드를 지원하는 CLI와 스키마로 파일을 연다. 표시가 없는 v1 파일은 슬래시로 시작하는 키도 점 표기법으로 읽는다. 예전 파일에서 경로가 중복되거나 한 값의 경로가 다른 값의 상위 경로이면 가져오기가 충돌을 알린다. 두 값을 복원하려면 원본 시나리오에서 다시 내보낸다. [JSON Pointer 문법](https://www.rfc-editor.org/rfc/rfc6901)
 
-Godot JSON/TRES는 표시된 값을 네이티브 배열·객체·null로 출력한다. Unity JSON은 `text`에 JSON을 보존하고 해당 파라미터에만 `encoding`을 추가한다. 파라미터 CSV도 필요할 때만 `encoding` 열을 추가하므로 스칼라 CSV 헤더는 유지된다. 자동 시나리오 import는 일반 문서만 받는다. Unity/Godot 소비자는 게임에 맞는 구조화 데이터 처리가 필요하며 예제 런타임에 새 제작 로직을 생성하지는 않는다.
+Godot JSON과 TRES는 표시된 값을 네이티브 배열·객체·null로 출력한다. Unity JSON은 `text`에 JSON을 보존하고 해당 파라미터에 `encoding`을 기록한다. 파라미터 CSV에는 구조화된 값이 있으면 `encoding` 열이, JSON Pointer 키를 쓰면 `parameterKeyFormat` 열이 추가된다. 일반 스칼라 표의 헤더는 `key,type,role,value`다. 자동 시나리오 가져오기는 일반 문서를 읽는다. 게임 코드는 모델에 맞게 구조화된 값을 처리한다.

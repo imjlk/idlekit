@@ -109,6 +109,8 @@ describe("idk import scenario", () => {
       runCli(["export", "engine", input, "--out", engine]);
       const exported = await readJson<Record<string, any>>(engine);
       await expectSchema("engine-params.v1.schema.json", exported);
+      const invalid = { ...exported, parameters: [{ key: "/rate~2", type: "integer", value: 1 }] };
+      await expect(expectSchema("engine-params.v1.schema.json", invalid)).rejects.toThrow("pattern");
       runCli(["import", "scenario", engine, "--out", output]);
       expect(runCli(["validate", output]).stdout).toContain("OK");
       const restored = await readText(output);
