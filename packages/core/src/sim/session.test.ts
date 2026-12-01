@@ -26,9 +26,12 @@ function makeState(): SimState<number, UnitCode, Vars> {
 }
 
 describe("simulateSessionPattern", () => {
-  it.each([0.5, 1.5, 0, -1, Number.NaN])("rejects preset day count %p", (days) => {
-    expect(() => runPattern(clockScenario({ maxSteps: 1 }), { id: "always-on", days }))
-      .toThrow("session days must be a positive integer");
+  it("rejects invalid preset day counts", () => {
+    const scenario = clockScenario({ maxSteps: 1 });
+    for (const days of [0.5, 1.5, 0, -1, Number.NaN]) {
+      expect(() => runPattern(scenario, { id: "always-on", days }))
+        .toThrow("session days must be a positive integer");
+    }
   });
 
   it("rejects an unrecognized preset before simulating any offline time", () => {
