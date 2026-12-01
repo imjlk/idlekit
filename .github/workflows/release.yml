@@ -66,6 +66,8 @@ jobs:
       - name: Install pinned cargo-binstall
         if: steps.changesets.outputs.pending == 'true'
         uses: ./.github/actions/cargo-binstall
+        with:
+          sampo-github-action: "0.22.1"
 
       # release is nonpublishing; auto can publish. CI's changesets job dry-runs this same action.
       - name: Prepare versions and changelogs
@@ -212,6 +214,8 @@ jobs:
 
       - name: Install pinned cargo-binstall
         uses: ./.github/actions/cargo-binstall
+        with:
+          sampo-github-action: "0.22.1"
 
       - name: Install
         run: bun install --frozen-lockfile

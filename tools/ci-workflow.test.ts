@@ -134,17 +134,24 @@ describe("CI and release workflow layout", () => {
       expect({ file, id, ordered: binstall >= 0 && binstall < sampo }).toEqual({ file, id, ordered: true });
       expect(job.steps[binstall]?.if).toBe(job.steps[sampo]?.if);
       expect(job.steps[sampo]?.env).toMatchObject({ BINSTALL_STRATEGIES: "crate-meta-data", BINSTALL_DISABLE_TELEMETRY: "true" });
+      // The retried preinstall must name the release the Sampo step pins, or the action installs again unretried.
+      const pinned = read(`.github/workflows/${file}`).match(/sampo-github-action@[0-9a-f]{40} # action ([\d.]+)/)?.[1];
+      expect({ file, id, version: job.steps[binstall]?.with?.["sampo-github-action"] }).toEqual({ file, id, version: pinned });
     }
     const action = parse(read(".github/actions/cargo-binstall/action.yml")) as { runs: { using: string; steps: Step[] } };
     expect(action.runs.using).toBe("composite");
-    expect(action.runs.steps).toHaveLength(1);
-    const [install] = action.runs.steps;
+    expect(action.runs.steps).toHaveLength(2);
+    const [install, sampoInstall] = action.runs.steps;
     expect(install?.env?.BINSTALL_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(install?.run).not.toContain("releases/latest");
     expect(install?.run).not.toContain("raw.githubusercontent.com");
     expect(install?.run).toContain("releases/download/v${BINSTALL_VERSION}/");
     expect(install?.run).toContain("sha256sum -c -");
     expect(install?.run?.match(/sha256=[0-9a-f]{64} ;;/g)).toHaveLength(2);
+    expect(sampoInstall?.if).toBe("inputs.sampo-github-action != ''");
+    expect(sampoInstall?.env).toMatchObject({ BINSTALL_STRATEGIES: "crate-meta-data", BINSTALL_DISABLE_TELEMETRY: "true" });
+    expect(sampoInstall?.run).toContain('cargo-binstall --no-confirm --version "$SAMPO_ACTION_VERSION" sampo-github-action');
+    expect(sampoInstall?.run).toContain("for attempt in 1 2 3");
   });
 
   it("shares one ttsc cache entry that only the CI typecheck job writes", () => {
