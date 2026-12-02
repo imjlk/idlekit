@@ -83,17 +83,20 @@ describe("decision hints", () => {
     expect(hints.risks[6]).toContain("`TOO_MANY_DROPS`");
   });
 
-  it("summarizes A/B rows into a direction", () => {
+  it("shows the competing KPIs when the sides win on different metrics", () => {
     const rows = buildCompareKpiRows([
       { metric: "endNetWorth", better: "b", measured: { a: { endNetWorth: "100" }, b: { endNetWorth: "120" } } },
       { metric: "visibleChangesPerMinute", better: "b", measured: { a: { visibleChangesPerMinute: 1 }, b: { visibleChangesPerMinute: 2 } } },
       { metric: "maxNoRewardGapSec", better: "a", measured: { a: { maxNoRewardGapSec: 60 }, b: { maxNoRewardGapSec: 90 } } },
       { metric: "custom", measured: {} },
     ]);
-    const hints = compareDecisionHints({ rows, warnings: ["different units"] });
+    const hints = compareDecisionHints({ rows, warnings: [] });
     expect(hints.bottlenecks).toEqual(["B trails A on `maxNoRewardGapSec` (lower is better): 60 → 90 (+50%)."]);
-    expect(hints.adjustments[0]).toBe("B wins 2 of 4 KPI(s) (`endNetWorth` +20%, `visibleChangesPerMinute` +100%). Move toward B, then recover `maxNoRewardGapSec`.");
-    expect(hints.risks).toEqual(["`custom` could not be ranked.", "1 comparison warning(s) apply (see Comparison notes); the KPI differences may not be like for like."]);
+    expect(hints.adjustments[0]).toContain("A leads on `maxNoRewardGapSec`");
+    expect(hints.adjustments[0]).toContain("B leads on `endNetWorth`");
+    expect(hints.adjustments[0]).toContain("primary KPI");
+    expect(hints.adjustments[0]).not.toMatch(/Keep A|Move toward B/);
+    expect(hints.risks).toEqual(["`custom` could not be ranked."]);
   });
 
   it("names the strongest experiment lever and judges it against the objective", () => {

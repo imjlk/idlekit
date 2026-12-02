@@ -146,16 +146,52 @@ describe("compare run isolation", () => {
     }
   });
 
-  it("warns about different economy durations in the real Markdown command", async () => {
+  it("reports unequal elapsed time without recommending the longer run", async () => {
     const input = JSON.parse(await readText(scriptedPath));
     input.clock.durationSec = 20;
     const longerPath = resolve(dir, "longer.json");
     await writeText(longerPath, JSON.stringify(input));
-    const report = runCli(["compare", scriptedPath, longerPath, "--bundle", "economy", "--format", "md"]).stdout;
+    const args = ["compare", scriptedPath, longerPath];
+    const chart = resolve(dir, "different-durations.chart.json");
+    const json = runCliJson([...args, "--metric", "endNetWorth", "--chart-data-out", chart]);
+    expect(json.better).toBe("b");
+    expect(json._meta.comparisonWarnings).toEqual([{
+      code: "economy-duration", metrics: ["endNetWorth"], message: expect.stringContaining("A: 10s, B: 20s"),
+    }]);
+    expect(JSON.parse(await readText(chart)).compare.kpis[0].better).toBe("undetermined");
+    const report = runCli([...args, "--bundle", "economy", "--format", "md"]).stdout;
     expect(report).toContain("different elapsed durations");
     expect(report).toContain("A: 10s, B: 20s");
     expect(report).toContain("## Choosing between scenarios");
     expect(report).toContain("matching horizons, initial states, session patterns, and seed policies");
+    expect(report).not.toMatch(/Move toward B|Keep A|preferred on the selected decisive metrics|Rerun the leading side/);
+    expect(report).toContain("--duration");
+    const matched = runCliJson([...args, "--duration", "10"]);
+    expect(matched.better).toBe("tie");
+    expect(matched._meta.comparisonWarnings).toBeUndefined();
+    const review = runCli(["review", ...args, "--duration", "10"]).stdout;
+    expect(review).toContain("## Changed scenario settings");
+    expect(review).toContain("| ` /clock/durationSec ` | ` 10 ` | ` 20 ` |");
+    expect(review).toContain("before command-line overrides");
+  });
+
+  it("flags currency differences only for metrics that compare monetary amounts", async () => {
+    const input = JSON.parse(await readText(scriptedPath));
+    input.unit.code = "GEM";
+    input.initial.wallet.unit = "GEM";
+    const path = resolve(dir, "gems.json");
+    await writeText(path, JSON.stringify(input));
+    const args = ["compare", scriptedPath, path];
+    const chart = resolve(dir, "different-units.chart.json");
+    const bundle = runCliJson([...args, "--bundle", "economy", "--chart-data-out", chart]);
+    expect(bundle._meta.comparisonWarnings).toEqual([{
+      code: "currency-unit", metrics: ["endMoney", "endNetWorth"], message: expect.stringContaining("GEM"),
+    }]);
+    const kpis = JSON.parse(await readText(chart)).compare.kpis;
+    expect(kpis.map((row: { better: string }) => row.better)).toEqual(["undetermined", "undetermined", "tie"]);
+    const eta = runCliJson([...args, "--metric", "etaToTargetWorth", "--target-worth", "20000", "--max-duration", "20"]);
+    expect(eta._meta.comparisonWarnings[0].metrics).toEqual(["etaToTargetWorth"]);
+    expect(runCliJson([...args, "--metric", "droppedRate"])._meta.comparisonWarnings).toBeUndefined();
   });
 
   it("does not warn about floating-point duration dust", async () => {
@@ -200,13 +236,16 @@ describe("compare run isolation", () => {
     await writeText(cappedPath, JSON.stringify({ ...input, sim: {
       ...input.sim, offline: { maxSec: 60, overflowPolicy: "clamp" },
     } }));
-    const report = runCli([
-      "compare", cappedPath, scriptedPath, "--metric", "timeToMilestone", "--milestone-key", MILESTONE, "--session-pattern", "offline-heavy",
-      "--days", "1", "--draws", "2", "--seed", "1", "--format", "md",
-    ]).stdout;
+    const args = ["compare", cappedPath, scriptedPath, "--milestone-key", MILESTONE, "--session-pattern", "offline-heavy",
+      "--days", "1", "--draws", "2", "--seed", "1"];
+    const report = runCli([...args, "--metric", "timeToMilestone", "--format", "md"]).stdout;
     expect(report).toContain("different rewarded durations");
     expect(report).toContain("A: 360s, B: 86400s");
     expect(report).toContain("milestone times follow the reward clock");
+    const bundle = runCliJson([...args, "--bundle", "design"]);
+    const warnings = bundle._meta.comparisonWarnings.filter((warning: { code: string }) => warning.code === "design-reward-time");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].metrics).toEqual(["visibleChangesPerMinute", "maxNoRewardGapSec", "timeToMilestone"]);
   });
 
   it("validates override defaults before invoking the strategy factory", async () => {
