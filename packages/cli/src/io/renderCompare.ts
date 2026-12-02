@@ -1,5 +1,5 @@
-import { buildCompareKpiRows } from "@idlekit/core";
-import { compareDecisionHints, renderDecisionHints } from "../lib/decisionHints";
+import { buildCompareKpiRows, type CompareKpiRow } from "@idlekit/core";
+import { compareDecisionHints, renderDecisionHints, type CompareWarning } from "../lib/decisionHints";
 function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown> : {};
@@ -20,14 +20,21 @@ function inlineCode(value: string): string {
   return `${ticks} ${text} ${ticks}`;
 }
 
-/** Format the existing measured results without recomputing or aggregating their decisions. */
+/** Keep the measured values in reports and charts and withhold rankings for flagged KPIs. */
+export function compareReportKpis(results: readonly Record<string, unknown>[], flagged: ReadonlySet<string>): CompareKpiRow[] {
+  return buildCompareKpiRows(results).map((row) => flagged.has(row.metric) ? { ...row, better: "undetermined" } : row);
+}
+
 export function renderCompareMarkdown(args: {
   aPath: string;
   bPath: string;
   results: readonly Record<string, unknown>[];
   milestoneKey?: string;
-  warnings?: readonly string[];
+  warnings?: readonly CompareWarning[];
 }): string {
+  const warnings = args.warnings ?? [];
+  const flagged = new Set(warnings.flatMap((warning) => warning.metrics));
+  const rows = compareReportKpis(args.results, flagged);
   const lines = [
     "# Scenario Comparison", "",
     `- A: ${inlineCode(args.aPath)}`, `- B: ${inlineCode(args.bPath)}`,
@@ -36,32 +43,27 @@ export function renderCompareMarkdown(args: {
     "| --- | --- | --- | --- | --- |",
   ];
   const preferences: Record<"a" | "b", string[]> = { a: [], b: [] };
-  for (const result of args.results) {
-    const metric = typeof result.metric === "string" ? result.metric : "unknown";
-    const measured = record(result.measured);
-    const a = record(measured.a)[metric];
-    const b = record(measured.b)[metric];
-    const higher = ["endMoney", "endNetWorth", "visibleChangesPerMinute"].includes(metric);
-    const lower = ["droppedRate", "etaToTargetWorth", "timeToMilestone", "maxNoRewardGapSec"].includes(metric);
-    const seconds = ["etaToTargetWorth", "timeToMilestone", "maxNoRewardGapSec"].includes(metric);
-    const value = (item: unknown) => seconds &&
-      (typeof item === "number" || (typeof item === "string" && item.trim().length > 0)) && Number.isFinite(Number(item))
+  for (const row of rows) {
+    const seconds = ["etaToTargetWorth", "timeToMilestone", "maxNoRewardGapSec"].includes(row.metric);
+    const value = (item: string | null) => seconds && item !== null && Number.isFinite(Number(item))
       ? `${cell(item)}s` : cell(item);
-    const better = result.better === "a" || result.better === "b" ? result.better.toUpperCase()
-      : result.better === "tie" ? "tie" : "undetermined";
-    lines.push(`| ${cell(metric)} | ${value(a)} | ${value(b)} | ${higher ? "higher" : lower ? "lower" : "n/a"} | ${better} |`);
-    if (result.better === "a" || result.better === "b") preferences[result.better].push(metric);
+    const better = row.better === "a" || row.better === "b" ? row.better.toUpperCase() : row.better;
+    lines.push(`| ${cell(row.metric)} | ${value(row.a)} | ${value(row.b)} | ${row.preference} | ${better} |`);
+    if (row.better === "a" || row.better === "b") preferences[row.better].push(row.metric);
   }
   lines.push("", "## Strategy tradeoffs", "");
   for (const side of ["a", "b"] as const) {
     if (preferences[side].length) lines.push(`- ${side.toUpperCase()} is preferred on: ${preferences[side].map(plain).join(", ")}.`);
   }
-  if (!preferences.a.length && !preferences.b.length) lines.push("- The selected metrics do not prefer either scenario.");
+  if (!preferences.a.length && !preferences.b.length) {
+    lines.push(flagged.size ? "- The available measurements do not establish a preference." : "- The selected metrics do not prefer either scenario.");
+  }
   lines.push("- Each preference applies to its metric. Assess the costs and benefits across the full bundle before choosing a strategy.");
-  const notes = new Set((args.warnings ?? []).map((warning) => `warnings: ${plain(warning)}`));
+  const notes = new Set(warnings.map((warning) => `warnings: ${plain(warning.message)}`));
   for (const result of args.results) {
     const insights = record(result.insights);
     for (const kind of ["improved", "regressed", "warnings"] as const) {
+      if (kind !== "warnings" && flagged.has(String(result.metric))) continue;
       const entries = insights[kind];
       if (Array.isArray(entries)) {
         for (const entry of entries) {
@@ -75,25 +77,29 @@ export function renderCompareMarkdown(args: {
     lines.push("- Time-to-milestone scores can include an unreached penalty beyond the session horizon; that penalty is not an observed milestone time.");
   }
   lines.push("", "## Choosing between scenarios", "");
-  if (preferences.a.length && preferences.b.length) {
+  if (flagged.size) {
+    lines.push(`- Check the run conditions for ${[...flagged].map(plain).join(", ")} before choosing between A and B.`);
+  } else if (preferences.a.length && preferences.b.length) {
     lines.push("- The selected metrics prefer different scenarios. Choose the metric that matches the design intent and inspect the opposing cost before deciding.");
   } else if (preferences.a.length || preferences.b.length) {
     const side = preferences.a.length ? "A" : "B";
     lines.push(`- ${side} is preferred on the selected decisive metrics. Check unselected costs and benefits before choosing the full strategy.`);
-  } else if (args.results.length && args.results.every((result) => result.better === "tie")) {
+  } else if (rows.length && rows.every((row) => row.better === "tie")) {
     lines.push("- All selected metrics tie. Use another intent-relevant measurement to distinguish the scenarios.");
   } else {
     lines.push("- Select intent-relevant metrics with available measurements and decisions before choosing a scenario.");
   }
-  if (args.results.some((result) => result.better !== "a" && result.better !== "b" && result.better !== "tie")) {
+  if (rows.some((row) => row.better === "undetermined" && !flagged.has(row.metric))) {
     lines.push("- Resolve undetermined measurements or decisions before relying on those metrics.");
   }
   lines.push("- For a strategy comparison, use matching horizons, initial states, session patterns, and seed policies to interpret the measured differences.");
   lines.push(
     "",
     ...renderDecisionHints(
-      compareDecisionHints({ rows: buildCompareKpiRows(args.results), warnings: args.warnings ?? [] }),
-      { verify: "Rerun the leading side with `idk experiment` to see which parameter drives the difference." },
+      compareDecisionHints({ rows, warnings }),
+      { verify: flagged.size
+        ? "Use the measurements in Comparison notes to check the next run."
+        : "Use `idk experiment` to test the effect of an individual parameter." },
     ),
   );
   return `${lines.join("\n")}\n`;

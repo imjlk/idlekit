@@ -1,6 +1,5 @@
 import { defineCommand, option } from "../runtime/command";
 import {
-  buildCompareKpiRows,
   type ProgressionChartData,
   compareScenarios,
   compileScenario,
@@ -35,7 +34,7 @@ import { buildOutputMeta, deriveDeterministicRunId } from "../io/outputMeta";
 import { writeCommandReplayArtifact } from "../io/replayPolicy";
 import { readScenarioFile } from "../io/readScenario";
 import { writeOutput } from "../io/writeOutput";
-import { renderCompareMarkdown } from "../io/renderCompare";
+import { compareReportKpis, renderCompareMarkdown } from "../io/renderCompare";
 import {
   chartMaxPoints,
   chartOptions,
@@ -896,17 +895,27 @@ export default defineCommand({
       pluginDigest: loaded.pluginDigest,
       effectiveEngine: engine.effectiveId,
     });
-    const markdownWarnings = new Set<string>();
-    if (selectedMetrics.some((metric) => ["endMoney", "endNetWorth", "droppedRate"].includes(metric))) {
+    const warningsByMessage = new Map<string, { code: string; metrics: CompareMetric[] }>();
+    function warn(code: string, metrics: readonly CompareMetric[], message: string): void {
+      const warning = warningsByMessage.get(message);
+      if (warning) warning.metrics.push(...metrics);
+      else warningsByMessage.set(message, { code, metrics: [...metrics] });
+    }
+    const amountMetrics = selectedMetrics.filter((metric) => ["endMoney", "endNetWorth", "etaToTargetWorth"].includes(metric));
+    if (amountMetrics.length && aScenario.unit.code !== bScenario.unit.code) {
+      warn("currency-unit", amountMetrics, `Currency units differ (A: ${aScenario.unit.code}, B: ${bScenario.unit.code}). Compare monetary values in a common unit.`);
+    }
+    const economyMetrics = selectedMetrics.filter((metric) => ["endMoney", "endNetWorth", "droppedRate"].includes(metric));
+    if (economyMetrics.length) {
       const aElapsed = runElapsedSec(ma.run);
       const bElapsed = runElapsedSec(mb.run);
       if (differentTimes(aElapsed, bElapsed)) {
-        markdownWarnings.add(`Economy runs cover different elapsed durations (A: ${aElapsed}s, B: ${bElapsed}s); end values are not normalized to a common horizon.`);
+        warn("economy-duration", economyMetrics, `Economy runs cover different elapsed durations (A: ${aElapsed}s, B: ${bElapsed}s). Set a common --duration and check whether either run stopped early.`);
       }
     }
     // A selected end-money or net-worth metric fails on a non-finite end below. Other metrics only report it.
     if ([ma.endMoney, ma.endNetWorth, mb.endMoney, mb.endNetWorth].some((amount) => !E.isFinite(amount))) {
-      markdownWarnings.add("The full-duration economy run left the selected engine's finite range; its end values are reported but not ranked.");
+      warn("economy-nonfinite", [], "The full-duration economy run left the selected engine's finite range; its end values are reported but not ranked.");
     }
     const singleResults = selectedMetrics.map((metric) => {
       const design = getDesignPair(metric);
@@ -914,30 +923,30 @@ export default defineCommand({
         const aSessions = design.a.sessions;
         const bSessions = design.b.sessions;
         if (aSessions.length !== bSessions.length) {
-          markdownWarnings.add(`Design measurements use different draw counts (A: ${aSessions.length}, B: ${bSessions.length}).`);
+          warn("design-draw-count", [metric], `Design measurements use different draw counts (A: ${aSessions.length}, B: ${bSessions.length}).`);
         }
         const aHorizons = aSessions.map((session) => session.horizonSec);
         const bHorizons = bSessions.map((session) => session.horizonSec);
         if (timeSamplesDiffer(aHorizons, bHorizons)) {
-          markdownWarnings.add(`Measured design sessions cover different horizons (A: ${describeTimes(aHorizons)}, B: ${describeTimes(bHorizons)}).`);
+          warn("design-horizon", [metric], `Measured design sessions cover different horizons (A: ${describeTimes(aHorizons)}, B: ${describeTimes(bHorizons)}).`);
         }
         const aActive = aSessions.map((session) => session.activeSec);
         const bActive = bSessions.map((session) => session.activeSec);
         if (timeSamplesDiffer(aActive, bActive)) {
-          markdownWarnings.add(`Measured design sessions include different active play time (A: ${describeTimes(aActive)}, B: ${describeTimes(bActive)}).`);
+          warn("design-active-time", [metric], `Measured design sessions include different active play time (A: ${describeTimes(aActive)}, B: ${describeTimes(bActive)}).`);
         }
         const aReward = aSessions.map((session) => session.rewardSec);
         const bReward = bSessions.map((session) => session.rewardSec);
         if (timeSamplesDiffer(aReward, bReward)) {
-          markdownWarnings.add(`Measured design sessions include different rewarded durations (A: ${describeTimes(aReward)}, B: ${describeTimes(bReward)}); milestone times follow the reward clock.`);
+          warn("design-reward-time", [metric], `Measured design sessions include different rewarded durations (A: ${describeTimes(aReward)}, B: ${describeTimes(bReward)}); milestone times follow the reward clock.`);
         }
         const aElapsed = aSessions.map((session) => session.elapsedSec);
         const bElapsed = bSessions.map((session) => session.elapsedSec);
         if (timeSamplesDiffer(aElapsed, bElapsed)) {
-          markdownWarnings.add(`Measured design sessions cover different wall elapsed durations (A: ${describeTimes(aElapsed)}, B: ${describeTimes(bElapsed)}).`);
+          warn("design-elapsed-time", [metric], `Measured design sessions cover different wall elapsed durations (A: ${describeTimes(aElapsed)}, B: ${describeTimes(bElapsed)}).`);
         }
         if ([...aSessions, ...bSessions].some((session) => session.budgetStops > 0)) {
-          markdownWarnings.add("Active play hit maxSteps in one or more measured design sessions; progression rates and waits describe the shortened play time.");
+          warn("design-step-limit", [metric], "Active play hit maxSteps in one or more measured design sessions; progression rates and waits describe the shortened play time.");
         }
       }
       return buildSingleCompareOutput({
@@ -968,7 +977,11 @@ export default defineCommand({
           }
         : singleResults[0]!;
 
+    const comparisonWarnings = Array.from(warningsByMessage, ([message, warning]) => ({ ...warning, message }));
+    // Comparison diagnostics describe the run. Keep the measured result available to existing replay hashes.
+    const reportMeta = comparisonWarnings.length ? { ...outputMeta, comparisonWarnings } : outputMeta;
     if (maxPoints !== undefined) {
+      const flagged = new Set(comparisonWarnings.flatMap((warning) => warning.metrics));
       await writeChartArtifacts(
         flags,
         createChartData({
@@ -977,7 +990,7 @@ export default defineCommand({
           source: { command: "compare", scenario: [aPath, bPath], seed, runId },
           compare: {
             labels: { a: aPath, b: bPath },
-            kpis: buildCompareKpiRows(singleResults),
+            kpis: compareReportKpis(singleResults, flagged),
             ...(ma.progression && mb.progression ? { progression: { a: ma.progression, b: mb.progression } } : {}),
           },
         }),
@@ -998,7 +1011,7 @@ export default defineCommand({
           format: "json",
         },
         result: output,
-        meta: outputMeta,
+        meta: reportMeta,
       });
     }
 
@@ -1007,9 +1020,9 @@ export default defineCommand({
       outPath: flags.out,
       data: flags.format === "md" ? renderCompareMarkdown({
         aPath, bPath, results: singleResults, milestoneKey: effectiveMilestoneKey,
-        warnings: [...markdownWarnings],
+        warnings: comparisonWarnings,
       }) : output,
-      meta: outputMeta,
+      meta: reportMeta,
     });
   },
 });

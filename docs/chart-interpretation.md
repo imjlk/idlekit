@@ -46,6 +46,10 @@ How to read it for design:
 
 `compare` draws one bar per KPI: the change of B relative to A in percent of A. All bars share one scale, the largest change (at least 1%, at most 1000%; larger changes are clipped and the text shows the real value). The colour names the better side under each metric's preference: green when B is better, orange when A is better, grey for a tie or an undetermined row. The label in brackets is the preference (`higher` or `lower` is better). Values too large for a ratio show `Δlog10`, the difference in orders of magnitude. Below the bars, the A (solid) and B (dashed) economy-run curves show where the difference opens up.
 
+An A/B run of 60 seconds and one of 600 seconds can have different final balances even with identical rules. Set a common `--duration` and check the elapsed time on both sides. Monetary metrics also need a common currency unit. Markdown and charts mark affected metrics `undetermined`.
+
+In JSON, `better` and the bundle winner counts describe the raw measurements. Before using them to choose a design, check the optional `_meta.comparisonWarnings` array. Each entry gives a stable `code`, its affected `metrics`, and a `message`. For example, `economy-duration` identifies unequal elapsed time and `currency-unit` identifies different currencies. An empty metric list identifies a note about accompanying measurements.
+
 ## Sensitivity heatmap
 
 ![Cafe cost-growth sensitivity](./assets/charts/cafe-sensitivity.svg)
@@ -57,7 +61,7 @@ How to read it for design:
 `experience --format md`, `review evaluate`, `review compare`, and `experiment --format md` add `## Decision hints` with three groups. Every line cites a value from the same report.
 
 - **Bottlenecks.** Pacing readings that miss the targets for the scenario's design intent, and stall or softcap windows that cover at least 25% of the sampled growth trace. The default targets are: first visible change by 15s, at least 1 visible change per minute, no reward gap above 180s, and p95 post-purchase feedback within 10s. `frequent-progression`, `scale-fantasy`, and `strategic-optimization` have their own targets.
-- **Recommended adjustment direction.** The direction to test and the size of the gap, such as "bring the first visible change forward by about 40%". For slow windows, when exponential windows cover at least 10% of the trace, the hint estimates the window at the run's median exponential slope; otherwise it names where growth leaves the exponential regime. Compare hints name the side that wins more KPIs; experiment hints name the strongest lever per metric with the observed baseline-to-probe change and whether it helps each objective.
+- **Recommended adjustment direction.** The direction to test and the size of the gap, such as "bring the first visible change forward by about 40%". For slow windows, when exponential windows cover at least 10% of the trace, the hint estimates the window at the run's median exponential slope; otherwise it names where growth leaves the exponential regime. When the sides lead on different KPIs, compare hints list the metrics each side wins. Experiment hints name the strongest lever per metric with the observed baseline-to-probe change and whether it helps each objective.
 - **Risk summary.** Reasons to distrust the numbers: active blocks cut by `maxSteps`, partial milestone coverage, offline time lost to caps or decay above 25%, non-finite end values, censored or failed Monte Carlo draws, simulate UX flags, default LTV assumptions, comparison warnings, and unavailable elasticity cells.
 
 Hints are heuristics, not causal diagnoses. Confirm a change with a matched rerun: the same seed, or `idk compare` of the baseline and the adjusted scenario, or `idk experiment` for a parameter.

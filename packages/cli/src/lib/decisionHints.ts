@@ -235,8 +235,10 @@ export function experienceDecisionHints(input: ExperienceHintInput): DecisionHin
 
 export type CompareHintResult = Readonly<{ metric: string; better?: unknown }>;
 
+export type CompareWarning = Readonly<{ code: string; metrics: readonly string[]; message: string }>;
+
 /** Hints for A/B compare reports, from KPI rows and the comparison warnings. */
-export function compareDecisionHints(args: Readonly<{ rows: readonly CompareKpiRow[]; warnings: readonly string[] }>): DecisionHints {
+export function compareDecisionHints(args: Readonly<{ rows: readonly CompareKpiRow[]; warnings: readonly CompareWarning[] }>): DecisionHints {
   const bottlenecks: string[] = [];
   const adjustments: string[] = [];
   const risks: string[] = [];
@@ -249,14 +251,19 @@ export function compareDecisionHints(args: Readonly<{ rows: readonly CompareKpiR
   const aWins = args.rows.filter((row) => row.better === "a");
   const bWins = args.rows.filter((row) => row.better === "b");
   const ties = args.rows.filter((row) => row.better === "tie");
+  const listMetrics = (rows: readonly CompareKpiRow[]) => rows.map((row) => `\`${row.metric}\``).join(", ");
   for (const row of aWins) {
     bottlenecks.push(`B trails A on \`${row.metric}\` (${row.preference} is better): ${row.a ?? "n/a"} → ${row.b ?? "n/a"} (${change(row)}).`);
   }
-  if (args.rows.length > 0) {
-    if (bWins.length > aWins.length) {
-      adjustments.push(`B wins ${bWins.length} of ${args.rows.length} KPI(s) (${bWins.map((row) => `\`${row.metric}\` ${change(row)}`).join(", ")}). Move toward B${aWins.length > 0 ? `, then recover ${aWins.map((row) => `\`${row.metric}\``).join(", ")}` : ""}.`);
-    } else if (aWins.length > bWins.length) {
-      adjustments.push(`A wins ${aWins.length} of ${args.rows.length} KPI(s). Keep A${bWins.length > 0 ? ` and port what makes B better on ${bWins.map((row) => `\`${row.metric}\``).join(", ")}` : ""}.`);
+  if (args.warnings.some((warning) => warning.metrics.length > 0)) {
+    adjustments.push("Repeat the flagged measurements under matching conditions before choosing a scenario.");
+  } else if (args.rows.length > 0) {
+    if (aWins.length && bWins.length) {
+      adjustments.push(`A leads on ${listMetrics(aWins)}. B leads on ${listMetrics(bWins)}. Choose the scenario that improves your primary KPI.`);
+    } else if (bWins.length) {
+      adjustments.push(`B wins ${bWins.length} of ${args.rows.length} KPI(s) (${bWins.map((row) => `\`${row.metric}\` ${change(row)}`).join(", ")}). Move toward B.`);
+    } else if (aWins.length) {
+      adjustments.push(`A wins ${aWins.length} of ${args.rows.length} KPI(s). Keep A.`);
     } else {
       adjustments.push(`Neither side leads (${aWins.length} A, ${bWins.length} B, ${ties.length} tie). Choose by the KPI that matters most for the design intent, or narrow the difference with \`idk experiment\`.`);
     }
@@ -265,7 +272,7 @@ export function compareDecisionHints(args: Readonly<{ rows: readonly CompareKpiR
     if (row.better === "undetermined") risks.push(`\`${row.metric}\` could not be ranked.`);
   }
   if (args.warnings.length > 0) {
-    risks.push(`${args.warnings.length} comparison warning(s) apply (see Comparison notes); the KPI differences may not be like for like.`);
+    risks.push(`See Comparison notes for ${args.warnings.length} measurement warning(s).`);
   }
   return { bottlenecks, adjustments, risks };
 }
