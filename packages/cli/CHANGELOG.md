@@ -1,5 +1,13 @@
 # @idlekit/cli
 
+## 0.9.2 — 2026-12-02
+
+### Patch changes
+
+- [f576b78](https://github.com/imjlk/idlekit/commit/f576b78392e954f5326f9eb7ac2af70c1b5c290f) Report comparison warnings and affected metrics in JSON. Withhold design recommendations and chart rankings for measurements with mismatched run conditions or currency units. Show the tradeoffs when each scenario leads on different KPIs.
+
+  Show changed scenario settings side by side in Markdown comparisons, including the exact A and B values before command-line overrides. — Thanks @imjlk!
+
 ## 0.9.1 — 2026-12-01
 
 ### Patch changes
