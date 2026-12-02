@@ -118,13 +118,18 @@ export function renderCompareMarkdown(args: {
   for (const result of args.results) {
     const insights = result.insights;
     if (!isRecord(insights)) continue;
-    for (const kind of ["improved", "regressed", "warnings"] as const) {
-      if (kind !== "warnings" && flagged.has(String(result.metric))) continue;
-      const entries = insights[kind];
-      if (Array.isArray(entries)) {
-        for (const entry of entries) {
-          if (typeof entry === "string") notes.add(`${kind}: ${plain(entry)}`);
+    // Drivers carry their own metric even when several results share the same insight.
+    if (Array.isArray(insights.drivers)) {
+      for (const driver of insights.drivers) {
+        if (!isRecord(driver) || (driver.winner !== "a" && driver.winner !== "b")) continue;
+        if (typeof driver.key === "string" && typeof driver.summary === "string" && preferences[driver.winner].includes(driver.key)) {
+          notes.add(plain(driver.summary));
         }
+      }
+    }
+    if (Array.isArray(insights.warnings)) {
+      for (const entry of insights.warnings) {
+        if (typeof entry === "string") notes.add(`warnings: ${plain(entry)}`);
       }
     }
   }

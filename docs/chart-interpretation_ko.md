@@ -63,7 +63,7 @@ JSON의 `better`와 번들 승리 횟수는 실측값의 순위를 담는다. �
 `experience --format md`, `review evaluate`, `review compare`, `experiment --format md`에는 세 묶음의 `## Decision hints`가 붙는다. 모든 줄은 같은 리포트의 값을 인용한다.
 
 - **Bottlenecks(병목).** 시나리오 설계 의도의 목표를 놓친 페이싱 측정값, 그리고 샘플링된 성장 trace의 25% 이상을 덮는 stall·softcap 구간. 기본 목표는 첫 가시 변화 15초 이내, 분당 가시 변화 1회 이상, 보상 공백 180초 이하, 구매 후 피드백 p95 10초 이내다. `frequent-progression`, `scale-fantasy`, `strategic-optimization`은 각자의 목표를 쓴다.
-- **Recommended adjustment direction(권장 조정 방향).** 시험해 볼 방향과 차이의 크기(예: "첫 가시 변화를 약 40% 앞당긴다"). 느린 구간은 지수 구간이 trace의 10% 이상일 때 실행의 지수 기울기 중앙값으로 그 구간 소요 시간을 추정하고, 아니면 성장이 지수 구간을 벗어나는 시각을 알려 준다. 지표마다 우세한 쪽이 다르면 비교 힌트는 각 설계안이 앞선 지표를 보여 준다. 실험 힌트는 지표마다 가장 강한 레버와 baseline→probe 관측 변화, 그리고 각 목표에 유리한지를 알려 준다.
+- **Recommended adjustment direction(권장 조정 방향).** 시험해 볼 방향과 차이의 크기(예: "첫 가시 변화를 약 40% 앞당긴다"). 느린 구간은 지수 구간이 trace의 10% 이상일 때 실행의 지수 기울기 중앙값으로 그 구간 소요 시간을 추정하고, 아니면 성장이 지수 구간을 벗어나는 시각을 알려 준다. 비교 가능한 지표마다 우세한 쪽이 다르면 각 설계안이 앞선 지표를 보여 준다. 경고로 어느 한 지표의 순위를 매길 수 없으면 같은 조건에서 다시 측정하라는 힌트가 나온다. 비교 가능한 지표에서 앞선 설계안은 Strategy tradeoffs에 표시된다. 실험 힌트는 지표마다 가장 강한 레버와 baseline→probe 관측 변화, 그리고 각 목표에 유리한지를 알려 준다.
 - **Risk summary(리스크 요약).** 숫자를 그대로 믿기 어려운 이유: `maxSteps`로 잘린 활성 블록, 부분적인 마일스톤 커버리지, 상한·감쇠로 25% 넘게 잃은 오프라인 시간, 유한하지 않은 끝값, censored·실패한 Monte Carlo 표본, simulate UX 플래그, 기본 LTV 가정, 비교 경고, 사용할 수 없는 탄력성 칸.
 
 힌트는 휴리스틱이지 인과 진단이 아니다. 변경은 맞춘 재실행으로 확인한다: 같은 시드, baseline과 조정 시나리오의 `idk compare`, 또는 파라미터의 `idk experiment`.
