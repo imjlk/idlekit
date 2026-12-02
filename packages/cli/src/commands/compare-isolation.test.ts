@@ -169,6 +169,10 @@ describe("compare run isolation", () => {
     const matched = runCliJson([...args, "--duration", "10"]);
     expect(matched.better).toBe("tie");
     expect(matched._meta.comparisonWarnings).toBeUndefined();
+    const review = runCli(["review", ...args, "--duration", "10"]).stdout;
+    expect(review).toContain("## Changed scenario settings");
+    expect(review).toContain("| ` /clock/durationSec ` | ` 10 ` | ` 20 ` |");
+    expect(review).toContain("before command-line overrides");
   });
 
   it("flags currency differences only for metrics that compare monetary amounts", async () => {

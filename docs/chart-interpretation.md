@@ -48,6 +48,8 @@ How to read it for design:
 
 An A/B run of 60 seconds and one of 600 seconds can have different final balances even with identical rules. Set a common `--duration` and check the elapsed time on both sides. Monetary metrics also need a common currency unit. Markdown and charts mark affected metrics `undetermined`.
 
+In `idk review compare A.json B.json` or `idk compare A.json B.json --format md`, **Changed scenario settings** lists up to 30 input differences before command-line overrides. For example, the personal builder starter shows `/model/params/buyCostBase` changing from `"20"` to `"16"`. Paths use JSON Pointer with zero-based array indexes. An *absent* value means the file omits that setting. The table skips the descriptive `meta` block. Change one setting at a time to measure its individual effect.
+
 In JSON, `better` and the bundle winner counts describe the raw measurements. Before using them to choose a design, check the optional `_meta.comparisonWarnings` array. Each entry gives a stable `code`, its affected `metrics`, and a `message`. For example, `economy-duration` identifies unequal elapsed time and `currency-unit` identifies different currencies. An empty metric list identifies a note about accompanying measurements.
 
 ## Sensitivity heatmap

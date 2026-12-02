@@ -34,7 +34,7 @@ import { buildOutputMeta, deriveDeterministicRunId } from "../io/outputMeta";
 import { writeCommandReplayArtifact } from "../io/replayPolicy";
 import { readScenarioFile } from "../io/readScenario";
 import { writeOutput } from "../io/writeOutput";
-import { compareReportKpis, renderCompareMarkdown } from "../io/renderCompare";
+import { compareReportKpis, renderCompareMarkdown, renderScenarioSettings } from "../io/renderCompare";
 import {
   chartMaxPoints,
   chartOptions,
@@ -769,6 +769,7 @@ export default defineCommand({
     }
 
     const scenarios = { a: aScenario, b: bScenario };
+    const settingsLines = flags.format === "md" ? renderScenarioSettings(aScenario, bScenario) : undefined;
     const engine = resolveEffectiveEngine({ requested: flags.engine });
     const identity = compareIdentity({ scenarios, flags, loaded, engineId: engine.effectiveId });
     const effectiveSeed =
@@ -1019,7 +1020,7 @@ export default defineCommand({
       format: flags.format,
       outPath: flags.out,
       data: flags.format === "md" ? renderCompareMarkdown({
-        aPath, bPath, results: singleResults, milestoneKey: effectiveMilestoneKey,
+        aPath, bPath, settingsLines, results: singleResults, milestoneKey: effectiveMilestoneKey,
         warnings: comparisonWarnings,
       }) : output,
       meta: reportMeta,
