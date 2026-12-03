@@ -72,7 +72,7 @@ jobs:
       # release is nonpublishing; auto can publish. CI's changesets job dry-runs this same action.
       - name: Prepare versions and changelogs
         if: steps.changesets.outputs.pending == 'true'
-        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
+        uses: bruits/sampo/crates/sampo-github-action@65cf166e78d1c43876bd663fa52cec64cd9303ad # action 0.22.1, core 0.20.1
         with:
           command: release
         env:
@@ -266,7 +266,7 @@ jobs:
         run: bun tools/package-manifest.ts hold
 
       - name: Publish merged versions
-        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
+        uses: bruits/sampo/crates/sampo-github-action@65cf166e78d1c43876bd663fa52cec64cd9303ad # action 0.22.1, core 0.20.1
         with:
           command: publish
           create-github-release: "true"
