@@ -97,8 +97,6 @@ At `265c6ed` the repository compiler was `tsc`, tests ran with `bun test`, and t
 
 ## Simulation conformance
 
-`packages/core/src/testkit/conformance.ts` and `packages/money/src/testkit/compareAmounts.ts` are test-only. Package barrels do not export them, and production builds exclude `src/testkit`.
-
 The test seed drives case generation. `gameSeedForCase` derives the game RNG seed from that test seed without consuming the generator. Reports store `conformanceGeneratorVersion` (`1`), both seeds, engine, model, strategy, and tick schedule. A failure shrinks toward a smaller value and can be replayed from `fixtures/conformance/shrink-gap.json`.
 
 Checked only when the fixture says the relation holds:

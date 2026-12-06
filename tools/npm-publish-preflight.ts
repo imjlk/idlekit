@@ -1,5 +1,6 @@
 import { resolve } from "path";
 import { ROOT, pathExists, readJson, writeText } from "./_bun";
+import { RELEASE_PACKAGES } from "./release-packages";
 import { compareSemver, fetchPackage } from "./release-registry";
 
 type PackageManifest = Readonly<{
@@ -37,8 +38,6 @@ export function registryStatus(pkg: PackageManifest, registry: RegistryPackage |
   };
 }
 
-const PACKAGE_DIRS = ["packages/money", "packages/core", "packages/cli"] as const;
-
 function npmEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   if (env.NPM_CONFIG_USERCONFIG) {
@@ -65,7 +64,7 @@ function runNpm(args: string[]): { ok: boolean; stdout: string; stderr: string; 
 
 async function loadPackages(): Promise<PackageManifest[]> {
   const manifests: PackageManifest[] = [];
-  for (const pkgDir of PACKAGE_DIRS) {
+  for (const pkgDir of RELEASE_PACKAGES) {
     manifests.push(await readJson<PackageManifest>(resolve(ROOT, pkgDir, "package.json")));
   }
   return manifests;

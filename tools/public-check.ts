@@ -3,6 +3,8 @@ import { existsSync } from "fs";
 import { dirname, resolve } from "path";
 import { ROOT, ensureDir, withFileLock } from "./_bun";
 import { parseNpmPackEntries } from "./npm-pack";
+import { RELEASE_PACKAGES } from "./release-packages";
+import { inspectTarballListing } from "./tarball-check";
 
 type PackageManifest = Readonly<{
   name?: string;
@@ -68,7 +70,6 @@ const PUBLIC_JSON_FILES = [
   "fixtures/compat/v1/outputs/ltv.output.v1.json",
 ] as const;
 
-const PACKAGE_DIRS = ["packages/money", "packages/core", "packages/cli"] as const;
 const LOCAL_LINK = /\[[^\]]*]\((?!https?:\/\/|mailto:|#)([^)]+)\)/g;
 const ABSOLUTE_LOCAL_PATH = /\/Users\/|[A-Z]:\\/;
 const SUPPORT_STATEMENT = "Node.js and browser runtimes are not part of the v1 compatibility contract.";
@@ -104,12 +105,6 @@ async function checkSupportStatement(path: string): Promise<void> {
   assert(body.includes(SUPPORT_STATEMENT), `${path} missing v1 runtime support statement`);
 }
 
-async function checkPinnedWorkflow(path: string): Promise<void> {
-  const body = await Bun.file(resolve(ROOT, path)).text();
-  assert(!body.includes("@v4"), `${path} must pin actions/checkout by SHA`);
-  assert(!body.includes("@v2"), `${path} must pin setup actions by SHA`);
-}
-
 async function checkPackageManifest(pkgDir: string): Promise<void> {
   const manifest = await Bun.file(resolve(ROOT, pkgDir, "package.json")).json() as PackageManifest;
   assert(typeof manifest.name === "string" && manifest.name.length > 0, `${pkgDir} missing package name`);
@@ -136,9 +131,11 @@ async function packPackage(pkgDir: string, outDir: string): Promise<string> {
 async function checkTarballContents(tarballPath: string, label: string): Promise<void> {
   const listing = await $`tar -tzf ${tarballPath}`.text();
   const files = listing.trim().split(/\r?\n/).map((file) => file.replaceAll("\\", "/")).filter(Boolean);
-  assert(files.some((file) => /package\/README\.md$/i.test(file)), `${label} tarball missing README.md`);
-  assert(files.some((file) => /package\/LICENSE$/i.test(file)), `${label} tarball missing LICENSE`);
-  assert(!files.some((file) => /\.test\.(d\.ts|js|js\.map|ts|tsx)$/.test(file)), `${label} tarball contains test artifacts`);
+  const check = inspectTarballListing(listing);
+  assert(check.hasReadme, `${label} tarball missing README.md`);
+  assert(check.hasLicense, `${label} tarball missing LICENSE`);
+  assert(!check.hasTestArtifacts, `${label} tarball contains test artifacts`);
+  assert(!check.hasTestkit, `${label} tarball contains testkit files`);
   assert(!files.some((file) => /package\/src\//.test(file)), `${label} tarball should not include src/`);
   assert(!files.some((file) => /package\/tsconfig/.test(file)), `${label} tarball should not include tsconfig files`);
 }
@@ -159,7 +156,7 @@ for (const path of PUBLIC_JSON_FILES) {
   assert(!ABSOLUTE_LOCAL_PATH.test(body), `${path} contains local absolute filesystem paths`);
 }
 
-for (const pkgDir of PACKAGE_DIRS) {
+for (const pkgDir of RELEASE_PACKAGES) {
   await checkPackageManifest(pkgDir);
   await checkMarkdownLinks(`${pkgDir}/README.md`);
   await checkSupportStatement(`${pkgDir}/README.md`);
@@ -170,9 +167,9 @@ await checkSupportStatement("docs/testing.md");
 await checkSupportStatement("docs/release-process.md");
 assert(await Bun.file(resolve(ROOT, ".github", "dependabot.yml")).exists(), "missing .github/dependabot.yml");
 assert(await Bun.file(resolve(ROOT, ".github", "workflows", "codeql.yml")).exists(), "missing CodeQL workflow");
-await checkPinnedWorkflow(".github/workflows/docs-verify.yml");
+// tools/ci-workflow.test.ts checks that every workflow action is pinned by commit SHA.
 
-for (const pkgDir of PACKAGE_DIRS) {
+for (const pkgDir of RELEASE_PACKAGES) {
   const tarball = await packPackage(pkgDir, tmpDir);
   await checkTarballContents(tarball, pkgDir);
 }

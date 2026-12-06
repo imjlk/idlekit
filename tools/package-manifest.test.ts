@@ -32,7 +32,9 @@ afterAll(() => server.stop(true));
 async function createFixture(): Promise<{ root: string; originals: Map<string, string> }> {
   const root = await mkdtemp(resolve(tmpdir(), "idlekit-publish-manifest-"));
   await mkdir(resolve(root, "tools"));
-  await Bun.write(resolve(root, "tools/package-manifest.ts"), await readFile(resolve(import.meta.dir, "package-manifest.ts")));
+  for (const file of ["package-manifest.ts", "release-packages.ts"]) {
+    await Bun.write(resolve(root, "tools", file), await readFile(resolve(import.meta.dir, file)));
+  }
   await Bun.write(resolve(root, ".npmrc"), `registry=${server.url.href}\n//127.0.0.1:${server.port}/:_authToken=fixture-token\n`);
   const originals = new Map<string, string>();
   for (const pkg of packages) {
