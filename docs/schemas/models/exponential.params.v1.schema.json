@@ -7,12 +7,12 @@
     "idleIncome": {
       "default": "1",
       "type": "string",
-      "pattern": "^[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$"
+      "pattern": "^\\s*[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\s*$"
     },
     "baseIncome": {
       "default": "1",
       "type": "string",
-      "pattern": "^[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$"
+      "pattern": "^\\s*[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\s*$"
     },
     "growthRate": {
       "default": 1.07,
@@ -22,7 +22,7 @@
     "costBase": {
       "default": "10",
       "type": "string",
-      "pattern": "^[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$"
+      "pattern": "^\\s*[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\s*$"
     },
     "costGrowth": {
       "default": 1.15,
@@ -48,7 +48,7 @@
         },
         "startsAt": {
           "type": "string",
-          "pattern": "^[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$"
+          "pattern": "^\\s*[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\s*$"
         },
         "strength": {
           "type": "number",

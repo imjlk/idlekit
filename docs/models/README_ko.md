@@ -15,17 +15,17 @@ English version: [README.md](./README.md)
 
 ## 공통 규칙
 
-- params와 vars의 금액은 `"10"`, `"1.5e12"` 같은 10진 문자열이다. 그래야 `breakInfinity` 엔진에서도 값이 정확하다. 비율과 성장 계수는 숫자다.
+- params와 vars의 금액은 `"10"`, `"1.5e12"` 같은 10진 문자열이다. 그래야 `breakInfinity` 엔진이 JavaScript Number를 거치지 않고 읽어 `1e308`을 넘는 크기도 유지한다. 가수는 여전히 double이므로 double이 담는 자릿수를 넘는 숫자는 반올림된다. `"9007199254740993"`은 `9007199254740992`로 읽힌다. 비율과 성장 계수는 숫자다.
 - 기본값이 있는 필드는 생략할 수 있다. 필수 필드가 모두 기본값을 가지면(`exponential`, `prestige`) `model.params`와 `initial.vars` 자체를 생략해도 된다.
 - 모든 모델은 결정적이다. 같은 시나리오는 비트 단위로 같게 재생되고, 테스트가 튜토리얼마다 두 번 실행해 확인한다.
-- 수입, 비용, 순자산은 유한해야 하며 아니면 `BuiltinModelRangeError`를 던진다. `1e308`을 넘는 경제는 `--engine breakInfinity`를 쓴다.
+- 수입, 비용, 순자산은 유한해야 하며 아니면 `BuiltinModelRangeError`를 던진다. `1e308`을 넘는 경제는 `--engine breakInfinity`를 쓴다. `> 0`이어야 하는 금액은 숫자 자릿수로 검사하므로 `"1e-400"`도 검증을 통과한다. Number 엔진은 이 값을 `0`으로 읽으므로 모델이 사용할 때 `BuiltinModelRangeError`를 던진다.
 - `state.prestige.multiplier`의 프레스티지 배율이 모델이 지급하는 모든 수입에 곱해진다. 플러그인이나 리셋 실행기가 이 값을 움직일 수 있다.
 - 같은 `id@version`의 플러그인 모델은 `linear`와 마찬가지로 빌트인 모델을 대체한다.
-- params JSON 스키마는 `bun run models:schemas`로 zod 스키마에서 생성하고, 단위 테스트와 `bun run models:schemas:check`가 드리프트를 확인한다. 구조 스키마일 뿐이며 상호 참조, 중복 id, 레시피 순환, `> 0` 금액은 `validateScenarioV1`에서만 검사한다.
+- params JSON 스키마는 `bun run models:schemas`로 zod 스키마에서 생성하고, 단위 테스트와 `bun run models:schemas:check`가 드리프트를 확인한다. 구조 스키마일 뿐이며 상호 참조, 중복 id, 레시피 순환, `> 0` 금액은 `validateScenarioV1`에서만 검사한다. 금액 패턴은 검증이 잘라 내는 앞뒤 공백을 허용한다.
 
 ## 전략이 보는 것
 
-`greedy`는 회수 기간(`equivalentCost / deltaIncomePerSec`)으로 구매를 고른다. 빌트인 구매는 모두 정확한 수입 변화를 견적한다. 보조 통화로 결제하는 구매는 비용과 수입을 primary 환산 가치로 견적하므로 지갑 구매와 비교할 수 있다. production-chain 건설은 정상 상태 한계 가치를 견적하므로 greedy가 병목부터 짓는다.
+`greedy`는 회수 기간(`equivalentCost / deltaIncomePerSec`)으로 구매를 고른다. production-chain 건설을 제외한 빌트인 구매는 모두 정확한 수입 변화를 견적한다. 보조 통화로 결제하는 구매는 비용과 수입을 primary 환산 가치로 견적하므로 지갑 구매와 비교할 수 있다. production-chain 건설은 대신 정상 상태 한계 가치를 견적하므로 greedy가 병목부터 짓는다. 이 값은 보유 재고와 저장 상한을 무시하므로, 상한에 걸린 출력 때문에 새 레벨이 수입을 더하지 못해도 양수일 수 있다.
 
 `greedy`는 `prestige` 모델을 스스로 리셋하지 않는다. 리셋 액션은 비용도 수입 증가도 없어 greedy가 순위를 매길 수 없다. 리셋 시점은 `executeResetCycles`나 `analyzeResetPolicies`로 정한다. [prestige](./prestige_ko.md)를 참고한다.
 

@@ -31,8 +31,8 @@ English version: [prestige.md](./prestige.md)
 
 | 필드 | 기본값 | 의미 |
 | --- | --- | --- |
-| `requirement` | `"1e6"` | 리셋이 처음 포인트를 주는 순자산. `> 0`이어야 한다 |
-| `formula` | `{ "kind": "root", "scale": 1, "exponent": 0.5 }` | `root`: `floor(scale * (worth / requirement)^exponent)`, exponent는 `(0, 1]`. `log10`: `floor(scale * (log10(worth / requirement) + 1))` |
+| `requirement` | `"1e6"` | 이 순자산보다 낮으면 리셋이 포인트를 주지 않는다. 요구치에서 두 공식 모두 `floor(scale)`을 주므로, 기본 `scale: 1`에서는 리셋이 처음 1포인트를 주는 지점이고 `scale < 1`이면 첫 포인트는 더 뒤에 나온다. `> 0`이어야 한다 |
+| `formula` | `{ "kind": "root", "scale": 1, "exponent": 0.5 }` | `root`: `floor(scale * (worth / requirement)^exponent)`, exponent는 `(0, 1]`. `log10`: `floor(scale * (log10(worth / requirement) + 1))`. floor는 log10 계산의 반올림 오차만 허용하므로 정수 바로 아래 값은 그대로 내림된다 |
 | `multiplierPerPoint` | `0.1` | 누적 포인트당 배율 |
 | `multiplierMode` | `"additive"` | `additive`: `1 + perPoint * points`. `compound`: `(1 + perPoint)^points` |
 | `minRunSec` | `0` | 런이 이만큼 지나야 리셋이 제공된다. `constraints.minPrestigeIntervalSec`도 따로 적용된다 |
