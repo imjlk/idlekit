@@ -36,10 +36,10 @@ const ci = workflows["ci.yml"].jobs;
 const release = workflows["release.yml"].jobs;
 
 /** sampo CLI release -> the sampo-core it is built on (crates.io dependency metadata). */
-const SAMPO_CORE_BY_CLI: Record<string, string> = { "0.24.1": "0.20.1" };
+const SAMPO_CORE_BY_CLI: Record<string, string> = { "0.26.0": "0.22.0" };
 /** Pinned sampo-github-action commit -> the versions in its crates/sampo-github-action/Cargo.toml. */
 const SAMPO_ACTION_VERSIONS: Record<string, string> = {
-  dc653d6ac85c45f139b0af898fb2dd1507f3fcd8: "action 0.22.1, core 0.20.1",
+  "398deb5d896322a8aff40cbf2af6bd4fe17c243e": "action 0.23.1, core 0.22.0",
 };
 const SAMPO_ACTION = /^bruits\/sampo\/crates\/sampo-github-action@[0-9a-f]{40}$/;
 const PINNED_BINSTALL = "./.github/actions/cargo-binstall";
@@ -160,15 +160,30 @@ describe("CI and release workflow layout", () => {
     expect(sampoInstall?.run).toContain("for attempt in 1 2 3");
   });
 
-  it("shares one ttsc cache entry that only the CI typecheck job writes", () => {
+  it("gives each runner OS one ttsc cache writer", () => {
     const caches = allJobs.flatMap(({ file, id, job }) =>
-      job.steps.filter((step) => step.uses?.startsWith("actions/cache")).map((step) => ({ file, id, step })),
+      job.steps.filter((step) => step.uses?.startsWith("actions/cache")).map((step) => ({ file, id, job, step })),
     );
     for (const { step } of caches) {
       expect(step.with).toEqual({ path: TTSC_CACHE_PATHS, key: TTSC_CACHE_KEY, "restore-keys": "${{ runner.os }}-${{ runner.arch }}-ttsc-\n" });
     }
     const writers = caches.filter(({ step }) => !step.uses!.startsWith("actions/cache/restore@"));
-    expect(writers.map(({ file, id }) => `${file}:${id}`)).toEqual(["ci.yml:typecheck"]);
+    // The key carries runner.os, so a Linux entry never serves Windows or macOS.
+    expect(writers.map(({ file, id, job }) => `${job["runs-on"]} ${file}:${id}`)).toEqual([
+      "ubuntu-latest ci.yml:typecheck",
+      "windows-latest ci.yml:windows-cli",
+      "macos-latest ci.yml:macos-cli",
+    ]);
+  });
+
+  it("restores the ttsc cache before the Windows and macOS jobs bundle the CLI", () => {
+    for (const id of ["windows-cli", "macos-cli"]) {
+      const steps = ci[id]!.steps;
+      const first = steps.findIndex((step) => /bun run --cwd packages\/cli (build|test)\b/.test(step.run ?? ""));
+      const cache = steps.findIndex((step) => step.uses?.startsWith("actions/cache@"));
+      expect({ id, cached: first >= 0 && cache >= 0 && cache < first }).toEqual({ id, cached: true });
+      expect({ id, go: ci[id]!.env?.TTSC_GO_CACHE_DIR }).toEqual({ id, go: TTSC_GO_CACHE_DIR });
+    }
   });
 
   it("gives every Linux job that compiles ttsc plugins the Go object cache and a restored plugin cache", () => {
