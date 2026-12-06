@@ -39,7 +39,7 @@ idk --help
 
 ```bash
 idk init scenario --wizard true --track personal --preset builder --out ./my-game-v1.json
-idk validate <scenario>
+idk validate <scenario> [more scenarios...]
 idk simulate <scenario> --format json
 idk experience <scenario> --format json
 idk evaluate <scenario> --format md
@@ -122,7 +122,7 @@ Recommended interactive order:
 
 - `idk completions zsh|bash|fish|powershell`: emit shell completion script
 - `idk complete -- <args...>`: dynamic completion protocol endpoint
-- `idk doctor`: validate generated metadata, completions wiring, and Bun runtime assumptions
+- `idk doctor`: validate generated metadata, completions wiring, and Bun runtime assumptions. A missing completions block in the shell rc is a warning (`warn`, `severity: "warning"` in JSON) and does not fail the overall result
 - `idk doctor --fix`: apply the managed completions block and optionally generate plugin trust output
 - `idk doctor --format md|json`: automation/setup report path
 - `idk review doctor`: human setup review path

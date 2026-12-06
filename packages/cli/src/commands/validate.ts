@@ -12,24 +12,28 @@ export default defineCommand({
     ...pluginOptions(),
   },
   async handler({ flags, positional }) {
-    const scenarioPath = positional[0];
+    const scenarioPaths = positional.filter((path) => path.length > 0);
+    const scenarioPath = scenarioPaths[0];
     if (!scenarioPath) {
-      throw usageError("Usage: idk validate <scenario.(json|yaml)> [--plugin <path,...>]");
+      throw usageError("Usage: idk validate <scenario.(json|yaml)> [more scenarios...] [--plugin <path,...>]");
     }
 
-    const { value: input, notices } = await readScenarioFileWithMeta(scenarioPath);
     const { modelRegistry, strategyRegistry } = await loadRegistriesFromFlags(flags);
+    // Every file argument is checked in order. The first invalid one fails the command after the earlier OK lines.
+    for (const path of scenarioPaths) {
+      const { value: input, notices } = await readScenarioFileWithMeta(path);
+      const r = validateScenarioV1(input, modelRegistry, strategyRegistry);
+      if (!r.ok) {
+        throw scenarioInvalidError(r.issues, scenarioPaths.length > 1 ? path : undefined);
+      }
 
-    const r = validateScenarioV1(input, modelRegistry, strategyRegistry);
-    if (!r.ok) {
-      throw scenarioInvalidError(r.issues);
+      for (const n of notices) {
+        const where = n.path ? `${n.path}: ` : "";
+        console.warn(`[${n.level}] ${where}${n.message}`);
+      }
+      console.log(`OK: ${path}`);
     }
-
-    for (const n of notices) {
-      const where = n.path ? `${n.path}: ` : "";
-      console.warn(`[${n.level}] ${where}${n.message}`);
-    }
-    console.log(`OK: ${scenarioPath}`);
+    if (scenarioPaths.length > 1) return;
     printNextSteps({
       steps: [
         { label: "simulate", command: `idk simulate ${scenarioPath} --format json` },
