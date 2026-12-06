@@ -419,7 +419,9 @@ function buildCompareInsights(args: {
     visibleChangesPerMinute?: number;
     maxNoRewardGapSec?: number;
   };
-  better: "a" | "b" | "tie";
+  better: "a" | "b" | "tie" | "undetermined";
+  /** Metrics measured under mismatched conditions. Their drivers are left out. */
+  withheld: ReadonlySet<string>;
 }): Readonly<{
   summary: string;
   improved: string[];
@@ -449,9 +451,14 @@ function buildCompareInsights(args: {
     winner: "a" | "b";
     summary: string;
   }> = [];
-  const betterLabel = args.better === "tie" ? "none" : args.better.toUpperCase();
+  const betterLabel = args.better === "tie"
+    ? "none"
+    : args.better === "undetermined"
+      ? "undetermined (measured under mismatched conditions; see `_meta.comparisonWarnings`)"
+      : args.better.toUpperCase();
+  const ranks = (key: string) => !args.withheld.has(key);
 
-  if (args.endNetWorthWinner !== "tie") {
+  if (args.endNetWorthWinner !== "tie" && ranks("endNetWorth")) {
     const winner = args.endNetWorthWinner;
     drivers.push({
       key: "endNetWorth",
@@ -462,7 +469,7 @@ function buildCompareInsights(args: {
 
   const aDropped = args.a.droppedRate;
   const bDropped = args.b.droppedRate;
-  if (aDropped !== bDropped) {
+  if (aDropped !== bDropped && ranks("droppedRate")) {
     const improvedSide = aDropped < bDropped ? "A" : "B";
     const winner = improvedSide.toLowerCase() as "a" | "b";
     improved.push(`${improvedSide} has lower droppedRate (${Math.min(aDropped, bDropped).toFixed(4)})`);
@@ -475,7 +482,7 @@ function buildCompareInsights(args: {
     });
   }
 
-  if (args.metric === "etaToTargetWorth" && args.a.etaToTargetWorth && args.b.etaToTargetWorth) {
+  if (args.metric === "etaToTargetWorth" && ranks(args.metric) && args.a.etaToTargetWorth && args.b.etaToTargetWorth) {
     const aEta = Number(args.a.etaToTargetWorth.replace("*maxDuration", ""));
     const bEta = Number(args.b.etaToTargetWorth.replace("*maxDuration", ""));
     if (Number.isFinite(aEta) && Number.isFinite(bEta) && aEta !== bEta) {
@@ -492,6 +499,7 @@ function buildCompareInsights(args: {
 
   if (
     args.metric === "timeToMilestone" &&
+    ranks(args.metric) &&
     args.a.timeToMilestone !== undefined &&
     args.b.timeToMilestone !== undefined &&
     args.a.timeToMilestone !== args.b.timeToMilestone
@@ -508,6 +516,7 @@ function buildCompareInsights(args: {
 
   if (
     args.metric === "visibleChangesPerMinute" &&
+    ranks(args.metric) &&
     args.a.visibleChangesPerMinute !== undefined &&
     args.b.visibleChangesPerMinute !== undefined &&
     args.a.visibleChangesPerMinute !== args.b.visibleChangesPerMinute
@@ -524,6 +533,7 @@ function buildCompareInsights(args: {
 
   if (
     args.metric === "maxNoRewardGapSec" &&
+    ranks(args.metric) &&
     args.a.maxNoRewardGapSec !== undefined &&
     args.b.maxNoRewardGapSec !== undefined &&
     args.a.maxNoRewardGapSec !== args.b.maxNoRewardGapSec
@@ -607,6 +617,8 @@ function buildSingleCompareOutput<N>(args: {
   da?: ReturnType<typeof measureDesignMetric>;
   db?: ReturnType<typeof measureDesignMetric>;
   maxDuration: number;
+  /** Metrics a comparison warning flagged. They are not ranked, and no insight names a winner for them. */
+  withheld: ReadonlySet<string>;
 }): Record<string, unknown> {
   const result = compareScenarios({
     a: args.aScenario,
@@ -640,10 +652,11 @@ function buildSingleCompareOutput<N>(args: {
       }),
   });
 
+  const withheld = args.withheld.has(args.metric);
   return {
     metric: args.metric,
-    better: result.better,
-    detail: result.detail,
+    better: withheld ? "undetermined" : result.better,
+    detail: withheld ? { ...(result.detail as Record<string, unknown>), measuredBetter: result.better } : result.detail,
     measured: {
       a: {
         endMoney: args.E.toString(args.ma.endMoney),
@@ -672,7 +685,8 @@ function buildSingleCompareOutput<N>(args: {
       endNetWorthWinner: args.E.isFinite(args.ma.endNetWorth) && args.E.isFinite(args.mb.endNetWorth)
         ? betterFromCmp(args.E.cmp(args.ma.endNetWorth, args.mb.endNetWorth))
         : "tie",
-      better: result.better,
+      better: withheld ? "undetermined" : result.better,
+      withheld: args.withheld,
       a: {
         endNetWorth: args.E.toString(args.ma.endNetWorth),
         droppedRate: args.ma.droppedRate,
@@ -918,7 +932,9 @@ export default defineCommand({
     if ([ma.endMoney, ma.endNetWorth, mb.endMoney, mb.endNetWorth].some((amount) => !E.isFinite(amount))) {
       warn("economy-nonfinite", [], "The full-duration economy run left the selected engine's finite range; its end values are reported but not ranked.");
     }
-    const singleResults = selectedMetrics.map((metric) => {
+    // First pass: record the comparison warnings of every metric. Results are built after, so a metric flagged
+    // by any warning is withheld from every result's ranking and insights.
+    const designPairs = selectedMetrics.map((metric) => {
       const design = getDesignPair(metric);
       if (design) {
         const aSessions = design.a.sessions;
@@ -950,30 +966,28 @@ export default defineCommand({
           warn("design-step-limit", [metric], "Active play hit maxSteps in one or more measured design sessions; progression rates and waits describe the shortened play time.");
         }
       }
-      return buildSingleCompareOutput({
+      return design;
+    });
+    // Economy metrics come from one seeded run per side. Design metrics come from their measured draws.
+    const rankedSamples = Math.min(...designPairs.map((design) =>
+      design ? Math.min(design.a.sessions.length, design.b.sessions.length) : 1));
+    const comparisonWarnings = Array.from(warningsByMessage, ([message, warning]) => ({ ...warning, message }));
+    const flagged = new Set<string>(comparisonWarnings.flatMap((warning) => warning.metrics));
+    // A metric measured under mismatched conditions is not ranked. JSON, Markdown, and the chart read these
+    // same results; the measured ranking stays in `detail.measuredBetter`.
+    const results = selectedMetrics.map((metric, index) =>
+      buildSingleCompareOutput({
         metric,
         E,
         aScenario,
         bScenario,
         ma,
         mb,
-        da: design?.a,
-        db: design?.b,
+        da: designPairs[index]?.a,
+        db: designPairs[index]?.b,
         maxDuration: flags["max-duration"],
-      });
-    });
-    // Economy metrics come from one seeded run per side. Design metrics come from their measured draws.
-    const rankedSamples = Math.min(...selectedMetrics.map((metric) => {
-      const design = getDesignPair(metric);
-      return design ? Math.min(design.a.sessions.length, design.b.sessions.length) : 1;
-    }));
-    const comparisonWarnings = Array.from(warningsByMessage, ([message, warning]) => ({ ...warning, message }));
-    const flagged = new Set<string>(comparisonWarnings.flatMap((warning) => warning.metrics));
-    // A metric measured under mismatched conditions is not ranked. JSON, Markdown, and the chart read these
-    // same results; the measured ranking stays in `detail.measuredBetter`.
-    const results = singleResults.map((result) => flagged.has(String(result.metric))
-      ? { ...result, better: "undetermined", detail: { ...(result.detail as Record<string, unknown>), measuredBetter: result.better } }
-      : result);
+        withheld: flagged,
+      }));
     const undetermined = results.filter((result) => result.better === "undetermined").length;
     const output =
       flags.bundle

@@ -52,15 +52,70 @@ const DECIMAL_TOKEN = /(?<![\w.\-+])-?\d+\.\d+(?![\d.]|[eE][+-]?\d)/g;
  * Fenced code blocks and inline code spans are copied as written: they hold lossless JSON or authored values.
  */
 export function displayDecimalsInMarkdown(markdown: string): string {
-  let fenced = false;
+  // An open fence closes only on a line of the same character, at least as long, with nothing after it.
+  let fence: Readonly<{ char: string; length: number }> | null = null;
   return markdown.split("\n").map((line) => {
-    if (/^\s*(```|~~~)/.test(line)) {
-      fenced = !fenced;
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1]![0] === fence.char && marker[1]!.length >= fence.length && marker[2]!.trim() === "") fence = null;
       return line;
     }
-    if (fenced) return line;
-    // Odd parts sit inside inline code spans.
-    return line.split(/(`+[^`]*`+)/).map((part, index) =>
-      index % 2 === 1 ? part : part.replace(DECIMAL_TOKEN, (token) => String(displayDecimal(token)))).join("");
+    // A backtick fence's info string cannot contain a backtick; such a line is inline code instead.
+    if (marker && !(marker[1]![0] === "`" && marker[2]!.includes("`"))) {
+      fence = { char: marker[1]![0]!, length: marker[1]!.length };
+      return line;
+    }
+    return inlineSegments(line).map((segment) => (segment.code ? segment.text : displayDecimalsInText(segment.text))).join("");
   }).join("\n");
+}
+
+/**
+ * Split a line into text and inline code spans. A span opens on a run of N backticks and closes on the next run
+ * of exactly N; a run with no match is plain text, as in CommonMark.
+ */
+function inlineSegments(line: string): { text: string; code: boolean }[] {
+  const segments: { text: string; code: boolean }[] = [];
+  let text = "";
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] !== "`") {
+      text += line[i];
+      i += 1;
+      continue;
+    }
+    let run = i;
+    while (line[run] === "`") run += 1;
+    const width = run - i;
+    let close = -1;
+    for (let j = run; j < line.length;) {
+      if (line[j] !== "`") {
+        j += 1;
+        continue;
+      }
+      let end = j;
+      while (line[end] === "`") end += 1;
+      if (end - j === width) {
+        close = end;
+        break;
+      }
+      j = end;
+    }
+    if (close < 0) {
+      text += line.slice(i, run);
+      i = run;
+      continue;
+    }
+    if (text) segments.push({ text, code: false });
+    segments.push({ text: line.slice(i, close), code: true });
+    text = "";
+    i = close;
+  }
+  if (text) segments.push({ text, code: false });
+  return segments;
+}
+
+/** Round plain decimals in running text. A whitespace-delimited token with a path separator is kept as written. */
+function displayDecimalsInText(text: string): string {
+  return text.split(/(\s+)/).map((chunk) =>
+    /[/\\]/.test(chunk) ? chunk : chunk.replace(DECIMAL_TOKEN, (token) => String(displayDecimal(token)))).join("");
 }

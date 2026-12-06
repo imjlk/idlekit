@@ -342,26 +342,25 @@ export function experimentDecisionHints(input: ExperimentHintInput): DecisionHin
       .filter((row) => row.metricId === metricId && row.status === "observed" && row.elasticity !== null)
       .map((row) => ({ row, e: Number(row.elasticity) }))
       .filter((entry) => Number.isFinite(entry.e));
-    // A probe that breaks a constraint is reported under Bottlenecks, never recommended as the lever.
+    // A lever moves the metric. A probe that breaks a constraint is reported under Bottlenecks, never recommended.
     const violates = (candidateId: string) =>
       (input.candidates.find((candidate) => candidate.id === candidateId)?.constraintViolations.length ?? 0) > 0;
-    const admissible = observed.filter((entry) => !violates(entry.row.candidateId));
+    const moving = observed.filter((entry) => entry.e !== 0);
+    const admissible = moving.filter((entry) => !violates(entry.row.candidateId));
     const strongest = [...admissible].sort((a, b) => Math.abs(b.e) - Math.abs(a.e) || (a.row.candidateId < b.row.candidateId ? -1 : a.row.candidateId > b.row.candidateId ? 1 : 0))[0];
-    if (!strongest) {
-      const blocked = [...new Set(observed.filter((entry) => entry.e !== 0).map((entry) => `\`${entry.row.dimensionId}\``))];
-      if (blocked.length > 0) {
-        bottlenecks.push(`\`${metricId}\` moved only for probes that violate a constraint (${blocked.join(", ")}); no lever is recommended for it.`);
-      }
-      continue;
+    if (strongest) {
+      const base = valueOf("baseline", metricId);
+      const probe = valueOf(strongest.row.candidateId, metricId);
+      const change = relativeChange(base?.value, probe?.value);
+      const objective = input.objectives?.find((entry) => entry.metricId === metricId);
+      const verdict = objective && (strongest.row.direction === "higher" || strongest.row.direction === "lower")
+        ? `, ${strongest.row.direction === objective.sense ? "better" : "worse"} for objective \`${objective.id}\``
+        : "";
+      adjustments.push(`\`${metricId}\` responds most to \`${strongest.row.dimensionId}\`: probe \`${strongest.row.candidateId}\` moved it ${strongest.row.direction}${verdict} (${base?.value ?? "n/a"} → ${probe?.value ?? "n/a"}${change !== null ? `, ${pct(change)}` : ""}; local elasticity ${fmt(strongest.e)}).`);
+    } else if (moving.length > 0) {
+      const blocked = [...new Set(moving.map((entry) => `\`${entry.row.dimensionId}\``))];
+      bottlenecks.push(`\`${metricId}\` moved only for probes that violate a constraint (${blocked.join(", ")}); no lever is recommended for it.`);
     }
-    const base = valueOf("baseline", metricId);
-    const probe = valueOf(strongest.row.candidateId, metricId);
-    const change = relativeChange(base?.value, probe?.value);
-    const objective = input.objectives?.find((entry) => entry.metricId === metricId);
-    const verdict = objective && (strongest.row.direction === "higher" || strongest.row.direction === "lower")
-      ? `, ${strongest.row.direction === objective.sense ? "better" : "worse"} for objective \`${objective.id}\``
-      : "";
-    adjustments.push(`\`${metricId}\` responds most to \`${strongest.row.dimensionId}\`: probe \`${strongest.row.candidateId}\` moved it ${strongest.row.direction}${verdict} (${base?.value ?? "n/a"} → ${probe?.value ?? "n/a"}${change !== null ? `, ${pct(change)}` : ""}; local elasticity ${fmt(strongest.e)}).`);
     const flat = observed.filter((entry) => entry.e === 0).map((entry) => `\`${entry.row.dimensionId}\``);
     if (flat.length > 0) bottlenecks.push(`\`${metricId}\` did not move for ${[...new Set(flat)].join(", ")}; those probes are not levers for it at this horizon.`);
   }

@@ -47,4 +47,21 @@ describe("display decimal policy", () => {
     expect(shown).toContain("\"102.29779266395985\"");
     expect(renderOutput("md", "| x | 81276.59999999998 |")).toBe("| x | 81276.6 |");
   });
+
+  it("keeps paths, nested fences, and multi-backtick code spans as written", () => {
+    const paths = "- svg: /tmp/3.14159265358979/out.svg, win: C:\\runs\\0.30000000000000004\\a.md, rel 3.14159265358979/x, value 0.30000000000000004";
+    expect(displayDecimalsInMarkdown(paths)).toBe(
+      "- svg: /tmp/3.14159265358979/out.svg, win: C:\\runs\\0.30000000000000004\\a.md, rel 3.14159265358979/x, value 0.3",
+    );
+    const nested = ["````md", "```", "0.30000000000000004", "```", "````", "after 0.30000000000000004"].join("\n");
+    expect(displayDecimalsInMarkdown(nested)).toBe(
+      ["````md", "```", "0.30000000000000004", "```", "````", "after 0.3"].join("\n"),
+    );
+    const tilde = ["~~~", "```", "0.30000000000000004", "~~~", "0.30000000000000004"].join("\n");
+    expect(displayDecimalsInMarkdown(tilde).split("\n")).toEqual(["~~~", "```", "0.30000000000000004", "~~~", "0.3"]);
+    const spans = "- A: ``x`1.23456789012345`` and `0.30000000000000004` then 0.30000000000000004 and ` unclosed 0.30000000000000004";
+    expect(displayDecimalsInMarkdown(spans)).toBe(
+      "- A: ``x`1.23456789012345`` and `0.30000000000000004` then 0.3 and ` unclosed 0.3",
+    );
+  });
 });

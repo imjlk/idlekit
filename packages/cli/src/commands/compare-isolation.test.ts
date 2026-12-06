@@ -156,6 +156,9 @@ describe("compare run isolation", () => {
     const json = runCliJson([...args, "--metric", "endNetWorth", "--chart-data-out", chart]);
     expect(json.better).toBe("undetermined");
     expect(json.detail.measuredBetter).toBe("b");
+    // Insights do not name a winner for the withheld ranking either.
+    expect(json.insights.summary).toStartWith("Measured comparison winner: undetermined");
+    expect(json.insights.drivers.map((driver: { key: string }) => driver.key)).not.toContain("endNetWorth");
     expect(json._meta.comparisonWarnings).toEqual([{
       code: "economy-duration", metrics: ["endNetWorth"], message: expect.stringContaining("A: 10s, B: 20s"),
     }]);

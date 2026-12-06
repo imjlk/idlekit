@@ -174,6 +174,22 @@ describe("decision hints", () => {
     });
     expect(blocked.adjustments).toEqual([]);
     expect(blocked.bottlenecks).toContain("`endMoney` moved only for probes that violate a constraint (`a`); no lever is recommended for it.");
+
+    // A flat admissible probe is not a lever either, even when it is the only admissible one.
+    const flatOnly = experimentDecisionHints({
+      candidates: [candidate("baseline", "100"), candidate("oat:a:2", "900", ["cap"]), candidate("oat:b:2", "100")],
+      elasticities: [
+        { dimensionId: "a", candidateId: "oat:a:2", metricId: "endMoney", status: "observed", elasticity: "8", direction: "higher" },
+        { dimensionId: "b", candidateId: "oat:b:2", metricId: "endMoney", status: "observed", elasticity: "0", direction: "flat" },
+      ],
+      pareto: { nonDominated: [], uncompared: [] },
+    });
+    expect(flatOnly.adjustments).toEqual([]);
+    expect(flatOnly.bottlenecks).toEqual([
+      "`endMoney` moved only for probes that violate a constraint (`a`); no lever is recommended for it.",
+      "`endMoney` did not move for `b`; those probes are not levers for it at this horizon.",
+      "Candidate `oat:a:2` violates `cap`.",
+    ]);
   });
 
   it("renders a stable section with placeholders", () => {
