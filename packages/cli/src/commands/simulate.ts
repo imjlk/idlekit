@@ -25,6 +25,7 @@ import { buildOutputMeta, deriveDeterministicRunId, hashContent } from "../io/ou
 import { printNextSteps } from "../io/nextSteps";
 import { writeCommandReplayArtifact } from "../io/replayPolicy";
 import { readScenarioFile } from "../io/readScenario";
+import { renderSimulateMarkdown } from "../io/renderSimulate";
 import { assertOutputNotInput, writeOutput } from "../io/writeOutput";
 import { prepareResolvedRun } from "../lib/runConfiguration";
 import { readJsonFile, writeTextFile } from "../runtime/bun";
@@ -457,7 +458,7 @@ export default defineCommand({
     await writeOutput({
       format: flags.format,
       outPath: flags.out,
-      data: output,
+      data: flags.format === "md" ? renderSimulateMarkdown(output, effectiveScenario.ctx.unit.code) : output,
       meta: outputMeta,
     });
     printNextSteps({

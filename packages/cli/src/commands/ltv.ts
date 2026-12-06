@@ -17,6 +17,7 @@ import { buildOutputMeta, deriveDeterministicRunId } from "../io/outputMeta";
 import { writeCommandReplayArtifact } from "../io/replayPolicy";
 import { prepareResolvedRun } from "../lib/runConfiguration";
 import { readScenarioFile } from "../io/readScenario";
+import { ltvCsvRows, renderLtvMarkdown } from "../io/renderLtv";
 import { writeOutput } from "../io/writeOutput";
 import {
   deriveMonetizationConfig,
@@ -600,7 +601,19 @@ export default defineCommand({
       summary: analysis.summary,
       insights: analysis.insights,
     };
-    const output = flags.format === "json" ? jsonOutput : analysis.horizons;
+    const output = flags.format === "json"
+      ? jsonOutput
+      : flags.format === "md"
+        ? renderLtvMarkdown({
+            scenario: scenarioPath,
+            unitCode: valid.scenario.unit.code,
+            run: analysis.run,
+            horizons: analysis.horizons,
+            assumptionsWarning: analysis.monetization.assumptions.warning,
+            cpi: analysis.monetization.config.acquisition.cpi,
+            insight: analysis.insights.summary,
+          })
+        : ltvCsvRows(analysis.horizons);
 
     if (flags["artifact-out"]) {
       const scenarioAbs = resolve(process.cwd(), scenarioPath);
