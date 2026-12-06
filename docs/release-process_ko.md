@@ -55,12 +55,9 @@ Short user-facing summary.
 
 팀 규칙:
 
-- 패키지 키는 `npm/@idlekit/money`, `npm/@idlekit/core`, `npm/@idlekit/cli`만 사용
-- bump 기준은 `patch=non-breaking fix/additive UX`, `minor=new additive capability`, `major=breaking change`
-- 현재 운영 방침은 `당분간 major bump 금지`입니다. breaking 변경이 필요하면 바로 `major`로 올리지 말고 deprecation, additive 대안, 마이그레이션 문서를 먼저 준비한 뒤 별도 검토를 거칩니다.
+- bump 기준은 `patch=non-breaking fix/additive UX`, `minor=new additive capability`
 - unrelated 변경은 한 changeset에 섞지 않음
 - 본문은 changelog에 그대로 들어가므로 “사용자 영향” 위주로 작성
-- `.sampo/changesets`에는 frontmatter가 있는 `*.md`만 두고, 보조 문서는 두지 않음
 
 Bun 지원 하한 변경에는 [Bun 1.4.2 및 Gunshi 마이그레이션 안내](./bun-14-migration_ko.md)를 준비했습니다. 관리자는 이번 마이그레이션의 `minor` bump를 승인했습니다. 이 변경의 changeset, 마이그레이션 안내와 릴리즈 계획은 릴리즈 PR 승인 전에 검토해야 합니다.
 
@@ -72,7 +69,6 @@ bun run release:plan
 
 성공 조건:
 
-- front matter parse 성공
 - 변경 패키지/버전 bump가 기대와 일치
 - changeset 본문이 changelog 문장으로 그대로 읽힘
 
@@ -82,7 +78,7 @@ bun run release:plan
 bun run release:plan
 ```
 
-`release:plan`은 changeset이 없는 경우도 informational 상태로 처리합니다. `.sampo/changesets`는 `.gitkeep`만 두고, 실제 changeset은 frontmatter가 있는 `*.md` 파일만 추가합니다.
+`release:plan`은 changeset이 없는 경우도 informational 상태로 처리합니다.
 
 실제 version/changelog 갱신:
 
@@ -219,8 +215,6 @@ NPM_CONFIG_USERCONFIG=$PWD/.npmrc.publish.local bun run release:publish:prefligh
 2. `readme:smoke` 통과
 3. `npm whoami`, `npm ping` 성공
 4. 새 버전이 하나 이상 있고, 미배포 패키지 버전이 npm `latest`보다 낮지 않은지. npm이 어떤 dist-tag로든, 또는 tag 없이 이미 가진 버전은 건너뜁니다. `latest`만이 아니라 패키지의 전체 버전 목록을 읽습니다
-
-preflight, 배포, manifest 변환은 `tools/npm-publish-preflight.ts`, `tools/release-lockfile.ts`, `tools/package-manifest.ts`, `.github/workflows/release.yml` prepare job에 적힌 패키지만 다룹니다. 새 패키지는 먼저 이 목록에 추가합니다.
 
 preflight가 통과하면 같은 npm 설정으로 배포합니다. 계정이 쓰기 작업에 2FA를 요구하면 npm이 OTP를 묻습니다. 예시 설정의 `provenance=true`는 CI에서만 지원되므로 로컬 배포에서는 provenance를 끕니다.
 

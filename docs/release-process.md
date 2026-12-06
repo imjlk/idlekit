@@ -13,7 +13,6 @@ Official support in v1: Bun `>=1.4.2` only. Node.js and browser runtimes are not
 - Update CLI help, docs, schemas, and tests together
 - Manage changelogs, version bumps, and publishing through Sampo
 - `bunli release` is not part of this repository's release contract
-- Keep `major` bumps disabled during v1 unless a migration path is prepared
 - Do not publish until design-decision gates pass: worth-aware growth, `experience`, session patterns, milestones, perceived progression, and Monte Carlo
 
 The Bun minimum change has a prepared [Bun 1.4.2 and Gunshi migration guide](./bun-14-migration.md). The maintainer approved a `minor` bump for this migration. Review its changeset, migration guide, and release plan before the release PR is approved.
@@ -170,8 +169,6 @@ What `release:publish:preflight` checks:
 3. `npm whoami` and `npm ping` succeed
 4. at least one package version is new, and no unpublished package version is lower than npm `latest`. A version npm already lists under any dist-tag, or none, is skipped; the check reads the package's full version list, not only `latest`
 
-The preflight, the publish, and the manifest rewrite only know the packages listed in `tools/npm-publish-preflight.ts`, `tools/release-lockfile.ts`, `tools/package-manifest.ts`, and the prepare job of `.github/workflows/release.yml`. Add a new package to those lists first.
-
 If preflight passes, publish with the same npm config. npm asks for a one-time password when your account requires 2FA for writes. The example config sets `provenance=true`, which npm supports only in CI, so turn provenance off for this local publish:
 
 ```bash
@@ -206,7 +203,6 @@ bun run release:dry-run
 
 ## Public repo notes
 
-- The release workflow is pinned to commit SHAs for third-party GitHub Actions.
 - The Sampo action installs cargo-binstall only when none is on `PATH`, and then pipes an installer script from the cargo-binstall `main` branch that downloads `releases/latest`. The CI `changesets` job and both Release jobs run `.github/actions/cargo-binstall` first, which downloads cargo-binstall 1.25.1 and checks its sha256, so that unpinned path never runs. Bump the version and both digests there together.
 - cargo-binstall then downloads the `sampo-github-action` binary for the action's own version from the `bruits/sampo` GitHub release. `BINSTALL_STRATEGIES=crate-meta-data` stops the quick-install mirror and source-build fallbacks, and `BINSTALL_DISABLE_TELEMETRY` turns off its install statistics. That binary is not checksum-pinned by this repository, and the publish job runs it with `contents: write` and `id-token: write`. Review a Sampo action bump as a change to the publishing binary.
 - Protect `main` and review the release PR and its CI before merging it; merging publishes.
