@@ -82,14 +82,13 @@ export function prestigePointsFor<N>(E: Engine<N>, rules: PrestigeRules, measure
   if (measureLog10 === Number.NEGATIVE_INFINITY) return E.zero();
   const requirementLog10 = E.absLog10(requirement);
   const ratioLog10 = Math.max(0, measureLog10 - requirementLog10);
-  // Each log10 read rounds in proportion to its magnitude. The floor reads the largest value that rounding allows,
-  // so an exact integer read a few ulps low still counts, and a value truly below an integer does not.
+  // Each log10 read rounds in proportion to its magnitude, so the ratio can be read low by up to this much.
   const slack = 4 * Number.EPSILON * (Math.abs(measureLog10) + Math.abs(requirementLog10) + 1);
   // Below 1e15 an integer is exact in a Number. Above it the floor is lost in the engine's precision anyway.
   if (rules.formula.kind === "log10") {
     const { scale } = rules.formula;
     const gained = scale * (ratioLog10 + 1);
-    if (gained < 1e15) return E.from(Math.floor(scale * (ratioLog10 + slack + 1) * (1 + 4 * Number.EPSILON)));
+    if (gained < 1e15) return E.from(floorWithin(gained, scale * (ratioLog10 + slack + 1) * (1 + 4 * Number.EPSILON)));
     if (Number.isFinite(gained)) return E.from(gained);
     // The product can pass Number.MAX_VALUE while a big-number engine holds the gain, so add the logs instead.
     return pow10(E, Math.log10(scale) + Math.log10(ratioLog10 + 1));
@@ -97,9 +96,19 @@ export function prestigePointsFor<N>(E: Engine<N>, rules: PrestigeRules, measure
   const gainLog10 = Math.log10(rules.formula.scale) + rules.formula.exponent * ratioLog10;
   if (gainLog10 < 15) {
     const upperLog10 = gainLog10 + rules.formula.exponent * slack;
-    return E.from(Math.floor(Math.pow(10, upperLog10) * (1 + 8 * Number.EPSILON * (Math.abs(upperLog10) + 1))));
+    const upper = Math.pow(10, upperLog10) * (1 + 8 * Number.EPSILON * (Math.abs(upperLog10) + 1));
+    return E.from(floorWithin(Math.pow(10, gainLog10), upper));
   }
   return pow10(E, gainLog10);
+}
+
+/**
+ * floor(value), or the next integer when the largest value rounding allows (`upper`) reaches it. Only that adjacent
+ * integer is recovered, so an exact value is never moved, however wide the rounding bound is at a large scale.
+ */
+function floorWithin(value: number, upper: number): number {
+  const next = Math.ceil(value);
+  return next > value && upper >= next ? next : Math.floor(value);
 }
 
 /** The prestige multiplier for a total of `points`. */

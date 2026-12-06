@@ -696,6 +696,12 @@ describe("review leftovers from #259", () => {
     expect(prestigePointsFor(E, far, 9e299 * 5)).toBe(15);
     const huge = prestigeParamsSchema.parse({ prestige: { requirement: "1e1000000", formula: { kind: "root", scale: 1, exponent: 1 } } }).prestige;
     expect(B.toString(prestigePointsFor(B, huge, B.from("5e1000000")))).toBe("5");
+    // The allowance only recovers the adjacent integer, so an exact value at a large scale gains nothing extra.
+    for (const scale of [1e14, 123456789012]) {
+      expect(prestigePointsFor(E, rules({ kind: "log10", scale }), 1e6)).toBe(scale);
+      expect(prestigePointsFor(E, rules({ kind: "root", scale, exponent: 0.5 }), 1e6)).toBe(scale);
+      expect(B.toString(prestigePointsFor(B, rules({ kind: "log10", scale }), B.from("1e6")))).toBe(B.toString(B.from(scale)));
+    }
   });
 
   it("computes a log10 gain past the Number range in log10 space", () => {
