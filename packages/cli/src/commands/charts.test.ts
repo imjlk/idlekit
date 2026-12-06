@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createHash } from "crypto";
+import { symlink } from "fs/promises";
 import { resolve } from "path";
 import Ajv2020 from "ajv/dist/2020";
 import {
@@ -95,6 +96,72 @@ describe("chart outputs and decision hints", () => {
     expect(await readText(input)).toBe(before);
   });
 
+  it("validates --chart-max-points without a chart output", () => {
+    for (const command of [["simulate", BASELINE, "--duration", "10"], ["experience", BASELINE, "--days", "1"]]) {
+      const bad = runCliFailure([...command, "--format", "json", "--chart-max-points", "2"]);
+      expect(`${bad.stderr}${bad.stdout}`).toContain("chart max points");
+    }
+    const compare = runCliFailure(["compare", BASELINE, COMPARE_B, "--metric", "endMoney", "--duration", "10", "--chart-max-points", "2"]);
+    expect(`${compare.stderr}${compare.stdout}`).toContain("chart max points");
+  });
+
+  it("rejects chart paths that alias each other or --out through a symlink", async () => {
+    const svg = resolve(dir, "alias-target.svg");
+    const link = resolve(dir, "alias-link.json");
+    await writeText(svg, "keep");
+    await symlink(svg, link);
+    const charts = runCliFailure(["simulate", BASELINE, "--duration", "10", "--chart-out", svg, "--chart-data-out", link]);
+    expect(`${charts.stderr}${charts.stdout}`).toContain("must name different files");
+    const out = runCliFailure(["simulate", BASELINE, "--duration", "10", "--format", "json", "--out", svg, "--chart-data-out", link]);
+    expect(`${out.stderr}${out.stdout}`).toContain("--out");
+    expect(await readText(svg)).toBe("keep");
+  });
+
+  it("bounds the chart trace of an until-only run", async () => {
+    const scenario = JSON.parse(await readText(BASELINE));
+    scenario.clock = { stepSec: 1, untilExpr: "t >= 20000" };
+    const path = resolve(dir, "until-only.json");
+    await writeText(path, JSON.stringify(scenario));
+    const data = resolve(dir, "until-only.chart.json");
+    const plain = runCliJson(["simulate", path, "--seed", "3", "--run-id", "until", "--format", "json"]);
+    const charted = runCliJson(["simulate", path, "--seed", "3", "--run-id", "until", "--format", "json", "--chart-data-out", data, "--chart-max-points", "16"]);
+    expect(withoutMeta(charted)).toEqual(withoutMeta(plain));
+    const chart = await readJson<any>(data);
+    expectChartData(chart, "progression");
+    // The sampler keeps at most twice the oversampled budget (16 points x 4) before LTTB.
+    expect(chart.progression.sampling.sourcePoints).toBeLessThanOrEqual(2 * 16 * 4 + 2);
+    const money = chart.progression.series.find((series: { id: string }) => series.id === "money");
+    expect(money.points[0].t).toBe(0);
+    expect(money.points.at(-1).t).toBe(20000);
+  });
+
+  it("experience chart data counts milestones the observation cap left out", async () => {
+    const plugin = resolve(dir, "many-milestones.mjs");
+    await writeText(plugin, `export const models = [{
+      id: "plugin.many-milestones", version: 1,
+      create: () => ({
+        id: "plugin.many-milestones", version: 1,
+        income: (ctx) => ({ unit: ctx.unit, amount: ctx.E.from(1) }),
+        actions: () => [],
+        milestones: (_ctx, _prev, next) => [\`tick-\${Math.floor(next.t)}\`],
+      }),
+    }];`);
+    const scenario = JSON.parse(await readText(BASELINE));
+    scenario.model = { id: "plugin.many-milestones", version: 1 };
+    scenario.clock = { stepSec: 60, durationSec: 7200 };
+    const path = resolve(dir, "many-milestones.json");
+    await writeText(path, JSON.stringify(scenario));
+    const data = resolve(dir, "many-milestones.chart.json");
+    const experience = runCliJson([
+      "experience", path, "--plugin", plugin, "--allow-plugin", "true", "--days", "1", "--draws", "1",
+      "--format", "json", "--chart-data-out", data,
+    ]);
+    expect(experience.milestones.coverage).toBe("partial");
+    const chart = await readJson<any>(data);
+    expectChartData(chart, "progression");
+    expect(chart.progression.droppedMilestones).toBeGreaterThan(0);
+  });
+
   it("replay artifacts do not record chart flags", async () => {
     const artifact = resolve(dir, "sim.artifact.json");
     runCliJson([
@@ -140,6 +207,17 @@ describe("chart outputs and decision hints", () => {
     expect(evaluate.startsWith("# Evaluate Report\n")).toBeTrue();
     expect(evaluate).toContain("## Decision hints");
     expect(evaluate).toContain("### Risk summary");
+  });
+
+  it("evaluate md scopes hints to one session and flags partly defaulted monetization", async () => {
+    const scenario = JSON.parse(await readText(BASELINE));
+    scenario.monetization = { revenue: { payerConversion: 0.05 } };
+    const path = resolve(dir, "partial-monetization.json");
+    await writeText(path, JSON.stringify(scenario));
+    const md = runCli(["evaluate", path, "--days", "1", "--draws", "2", "--horizons", "10s", "--step", "60", "--format", "md"]).stdout;
+    expect(md).toContain("- Monte Carlo draws: 2");
+    expect(md).toContain("Pacing and growth hints read one seeded session; the Monte Carlo summary covers all 2 draws.");
+    expect(md).toContain("LTV used default monetization and retention assumptions");
   });
 
   it("experiment md reports levers and writes a sensitivity heatmap", async () => {

@@ -33,8 +33,13 @@ const COLORS = {
 } as const;
 const MAX_LABELED_MILESTONES = 12;
 
+/** Code points XML 1.0 cannot carry: C0 controls other than tab, LF, and CR, lone surrogates, U+FFFE, and U+FFFF. */
+const XML_INVALID = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
+/** Escape markup and drop characters that would make the SVG ill-formed XML. */
 export function escapeXml(text: string): string {
   return text
+    .replace(XML_INVALID, "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -62,6 +67,7 @@ function sig(value: number, digits = 3): string {
 
 /** Seconds as a short duration label. */
 export function formatDurationLabel(sec: number): string {
+  if (!Number.isFinite(sec)) return "n/a";
   const abs = Math.abs(sec);
   if (abs < 120) return `${num(sec, 1)}s`;
   if (abs < 7200) return `${num(sec / 60, 1)}m`;
@@ -145,7 +151,7 @@ function linePath(panel: Panel, points: readonly ChartPoint[]): string {
   const parts: string[] = [];
   let pen = false;
   for (const point of points) {
-    if (point.y === null || !Number.isFinite(point.y)) {
+    if (point.y === null || !Number.isFinite(point.y) || !Number.isFinite(point.t)) {
       pen = false;
       continue;
     }
@@ -191,6 +197,7 @@ function timeExtent(points: readonly ChartPoint[][]): Extent {
   let max = -Infinity;
   for (const list of points) {
     for (const point of list) {
+      if (!Number.isFinite(point.t)) continue;
       if (point.t < min) min = point.t;
       if (point.t > max) max = point.t;
     }
@@ -283,11 +290,13 @@ function progressionBody(data: ProgressionChartData, top: number, opts: Readonly
   if (growth) body.push(`<path d="${linePath(growthPanel, growth.points)}" fill="none" stroke="${COLORS.growthRate}" stroke-width="1.5" clip-path="url(#growth-clip)"/>`);
 
   let bottom = growthPanel.y1 + 34;
-  if (opts.milestones && data.milestones.length > 0) {
-    const labeled = data.milestones.slice(0, MAX_LABELED_MILESTONES);
+  // Chart data can come from a file. A milestone without a finite time has no x position, so it is not drawn.
+  const milestones = data.milestones.filter((milestone) => Number.isFinite(milestone.t));
+  if (opts.milestones && milestones.length > 0) {
+    const labeled = milestones.slice(0, MAX_LABELED_MILESTONES);
     // Badges that would overlap stack downward, so every labeled marker stays readable.
     const placed: { x: number; row: number }[] = [];
-    data.milestones.forEach((milestone, index) => {
+    milestones.forEach((milestone, index) => {
       if (milestone.t < tx.min || milestone.t > tx.max) return;
       const x = px(amountPanel, milestone.t);
       body.push(`<line x1="${num(x)}" y1="${num(amountPanel.y0)}" x2="${num(x)}" y2="${num(growthPanel.y1)}" stroke="${COLORS.milestone}" stroke-width="1" stroke-dasharray="3 3" opacity="0.7"/>`);

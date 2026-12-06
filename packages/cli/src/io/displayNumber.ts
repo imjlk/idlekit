@@ -40,3 +40,27 @@ export function displayDecimals(value: unknown): unknown {
   }
   return displayDecimal(value);
 }
+
+/**
+ * A plain decimal token in running text: not inside a word, a version, or an exponent. A unit suffix such as
+ * `12.5s` may follow it.
+ */
+const DECIMAL_TOKEN = /(?<![\w.\-+])-?\d+\.\d+(?![\d.]|[eE][+-]?\d)/g;
+
+/**
+ * Apply {@link displayDecimal} to plain decimals in a Markdown document that a command already formatted.
+ * Fenced code blocks and inline code spans are copied as written: they hold lossless JSON or authored values.
+ */
+export function displayDecimalsInMarkdown(markdown: string): string {
+  let fenced = false;
+  return markdown.split("\n").map((line) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      return line;
+    }
+    if (fenced) return line;
+    // Odd parts sit inside inline code spans.
+    return line.split(/(`+[^`]*`+)/).map((part, index) =>
+      index % 2 === 1 ? part : part.replace(DECIMAL_TOKEN, (token) => String(displayDecimal(token)))).join("");
+  }).join("\n");
+}

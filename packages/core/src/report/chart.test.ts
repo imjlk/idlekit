@@ -138,6 +138,18 @@ describe("chart data helpers", () => {
     expect(row!.log10Delta!).toBeCloseTo(Math.log10(2), 12);
   });
 
+  it("reports log10Delta only when both sides are positive", () => {
+    const rows = buildCompareKpiRows([
+      { metric: "endMoney", better: "b", measured: { a: { endMoney: "-5" }, b: { endMoney: "5" } } },
+      { metric: "endMoney", better: "b", measured: { a: { endMoney: "-2e400" }, b: { endMoney: "1e400" } } },
+      { metric: "endMoney", better: "a", measured: { a: { endMoney: "-1e400" }, b: { endMoney: "-2e400" } } },
+      { metric: "endMoney", better: "b", measured: { a: { endMoney: "1e400" }, b: { endMoney: "2e400" } } },
+    ]);
+    expect(rows[0]!.relativeChangePct).toBe(200);
+    expect(rows.slice(0, 3).map((row) => row.log10Delta)).toEqual([null, null, null]);
+    expect(rows[3]!.log10Delta!).toBeCloseTo(Math.log10(2), 12);
+  });
+
   it("derives compare KPI rows from measured text", () => {
     const rows = buildCompareKpiRows([
       { metric: "endMoney", better: "b", measured: { a: { endMoney: "100" }, b: { endMoney: "150" } } },

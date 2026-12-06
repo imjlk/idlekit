@@ -38,7 +38,6 @@ import { compareReportKpis, renderCompareMarkdown, renderScenarioSettings } from
 import {
   chartMaxPoints,
   chartOptions,
-  chartRequested,
   chartTrace,
   createChartData,
   progressionChart,
@@ -242,15 +241,16 @@ function measureScenario<N>(args: {
         maxSteps: runInput.run.maxSteps,
         stepSec: runInput.run.stepSec,
         maxPoints: args.chartMaxPoints,
+        until: runInput.run.until,
       })
     : undefined;
-  const run = runScenario(charting ? { ...runInput, run: { ...runInput.run, trace: charting.trace } } : runInput);
+  const run = runScenario(charting ? { ...runInput, run: { ...runInput.run, ...charting.run } } : runInput);
   const endWorth = runInput.model.netWorth?.(runInput.ctx, run.end) ?? run.end.wallet.money;
   const valued = runInput.model.netWorth;
   const progression: ProgressionChartData | undefined = charting && args.chartMaxPoints !== undefined
     ? progressionChart({
         E: args.E,
-        states: run.trace ?? [run.start, run.end],
+        states: charting.states(run),
         startT: run.start.t,
         unit: runInput.ctx.unit.code,
         primarySeries: valued ? "netWorth" : "money",
@@ -740,7 +740,7 @@ export default defineCommand({
   async handler({ flags, positional }) {
     const aPath = positional[0];
     const bPath = positional[1];
-    const maxPoints = chartRequested(flags) ? chartMaxPoints(flags) : undefined;
+    const maxPoints = chartMaxPoints(flags);
     if (!aPath || !bPath) {
       throw usageError(
         "Usage: idk compare <A> <B> [--metric ...] [--plugin ...] [--target-worth <NumStr>]",
@@ -962,27 +962,38 @@ export default defineCommand({
         maxDuration: flags["max-duration"],
       });
     });
+    // Economy metrics come from one seeded run per side. Design metrics come from their measured draws.
+    const rankedSamples = Math.min(...selectedMetrics.map((metric) => {
+      const design = getDesignPair(metric);
+      return design ? Math.min(design.a.sessions.length, design.b.sessions.length) : 1;
+    }));
+    const comparisonWarnings = Array.from(warningsByMessage, ([message, warning]) => ({ ...warning, message }));
+    const flagged = new Set<string>(comparisonWarnings.flatMap((warning) => warning.metrics));
+    // A metric measured under mismatched conditions is not ranked. JSON, Markdown, and the chart read these
+    // same results; the measured ranking stays in `detail.measuredBetter`.
+    const results = singleResults.map((result) => flagged.has(String(result.metric))
+      ? { ...result, better: "undetermined", detail: { ...(result.detail as Record<string, unknown>), measuredBetter: result.better } }
+      : result);
+    const undetermined = results.filter((result) => result.better === "undetermined").length;
     const output =
       flags.bundle
         ? {
             bundle: flags.bundle,
             milestoneKey: effectiveMilestoneKey,
-            results: singleResults,
+            results,
             summary: {
               winners: {
-                a: singleResults.filter((result) => result.better === "a").length,
-                b: singleResults.filter((result) => result.better === "b").length,
-                tie: singleResults.filter((result) => result.better === "tie").length,
+                a: results.filter((result) => result.better === "a").length,
+                b: results.filter((result) => result.better === "b").length,
+                tie: results.filter((result) => result.better === "tie").length,
+                ...(undetermined > 0 ? { undetermined } : {}),
               },
             },
           }
-        : singleResults[0]!;
+        : results[0]!;
 
-    const comparisonWarnings = Array.from(warningsByMessage, ([message, warning]) => ({ ...warning, message }));
-    // Comparison diagnostics describe the run. Keep the measured result available to existing replay hashes.
     const reportMeta = comparisonWarnings.length ? { ...outputMeta, comparisonWarnings } : outputMeta;
     if (maxPoints !== undefined) {
-      const flagged = new Set(comparisonWarnings.flatMap((warning) => warning.metrics));
       await writeChartArtifacts(
         flags,
         createChartData({
@@ -991,7 +1002,7 @@ export default defineCommand({
           source: { command: "compare", scenario: [aPath, bPath], seed, runId },
           compare: {
             labels: { a: aPath, b: bPath },
-            kpis: compareReportKpis(singleResults, flagged),
+            kpis: compareReportKpis(results, flagged),
             ...(ma.progression && mb.progression ? { progression: { a: ma.progression, b: mb.progression } } : {}),
           },
         }),
@@ -1020,8 +1031,8 @@ export default defineCommand({
       format: flags.format,
       outPath: flags.out,
       data: flags.format === "md" ? renderCompareMarkdown({
-        aPath, bPath, settingsLines, results: singleResults, milestoneKey: effectiveMilestoneKey,
-        warnings: comparisonWarnings,
+        aPath, bPath, settingsLines, results, milestoneKey: effectiveMilestoneKey,
+        warnings: comparisonWarnings, samples: rankedSamples,
       }) : output,
       meta: reportMeta,
     });

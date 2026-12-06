@@ -46,11 +46,11 @@ How to read it for design:
 
 `compare` draws one bar per KPI: the change of B relative to A in percent of A. All bars share one scale, the largest change (at least 1%, at most 1000%; larger changes are clipped and the text shows the real value). The colour names the better side under each metric's preference: green when B is better, orange when A is better, grey for a tie or an undetermined row. The label in brackets is the preference (`higher` or `lower` is better). Values too large for a ratio show `Δlog10`, the difference in orders of magnitude. Below the bars, the A (solid) and B (dashed) economy-run curves show where the difference opens up.
 
-An A/B run of 60 seconds and one of 600 seconds can have different final balances even with identical rules. Set a common `--duration` and check the elapsed time on both sides. Monetary metrics also need a common currency unit. Markdown and charts mark affected metrics `undetermined`.
+An A/B run of 60 seconds and one of 600 seconds can have different final balances even with identical rules. Set a common `--duration` and check the elapsed time on both sides. Monetary metrics also need a common currency unit. JSON, Markdown, and charts mark affected metrics `undetermined`.
 
 In `idk review compare A.json B.json` or `idk compare A.json B.json --format md`, **Changed scenario settings** lists up to 30 input differences before command-line overrides. For example, the personal builder starter shows `/model/params/buyCostBase` changing from `"20"` to `"16"`. Paths use JSON Pointer with zero-based array indexes. An *absent* value means the file omits that setting. The table skips the descriptive `meta` block. Change one setting at a time to measure its individual effect.
 
-In JSON, `better` and the bundle winner counts describe the raw measurements. Before using them to choose a design, check the optional `_meta.comparisonWarnings` array. Each entry gives a stable `code`, its affected `metrics`, and a `message`. For example, `economy-duration` identifies unequal elapsed time and `currency-unit` identifies different currencies. An empty metric list identifies a note about accompanying measurements.
+In JSON, `better` and the bundle winner counts follow the same rule as the Markdown report: a metric named in the optional `_meta.comparisonWarnings` array has `better: "undetermined"`, counts under `summary.winners.undetermined`, and keeps the raw ranking in `detail.measuredBetter`. Each entry gives a stable `code`, its affected `metrics`, and a `message`. For example, `economy-duration` identifies unequal elapsed time and `currency-unit` identifies different currencies. An empty metric list identifies a note about accompanying measurements.
 
 ## Sensitivity heatmap
 

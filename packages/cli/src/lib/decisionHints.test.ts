@@ -99,6 +99,35 @@ describe("decision hints", () => {
     expect(hints.risks).toEqual(["`custom` could not be ranked."]);
   });
 
+  it("reads a zero end net worth as zero, not as an overflow", () => {
+    expect(experienceDecisionHints({ ...QUIET, endNetWorthLog10: Number.NEGATIVE_INFINITY }).risks).toEqual([]);
+    expect(experienceDecisionHints({ ...QUIET, endNetWorthLog10: Number.NaN }).risks[0]).toContain("finite range");
+  });
+
+  it("names the single seeded session behind pacing hints when Monte Carlo ran", () => {
+    const monteCarlo = { draws: 8, firstVisible: { accounting: { rightCensored: 0, failed: 0, unsupported: 0 }, population: { status: "observed" } } };
+    expect(experienceDecisionHints({ ...QUIET, monteCarlo }).risks).toEqual([
+      "Pacing and growth hints read one seeded session; the Monte Carlo summary covers all 8 draws.",
+    ]);
+  });
+
+  it("qualifies a single-seed A/B lead instead of recommending a side", () => {
+    const rows = buildCompareKpiRows([
+      { metric: "endNetWorth", better: "b", measured: { a: { endNetWorth: "100" }, b: { endNetWorth: "120" } } },
+      { metric: "droppedRate", better: "tie", measured: { a: { droppedRate: 0 }, b: { droppedRate: 0 } } },
+    ]);
+    const single = compareDecisionHints({ rows, warnings: [] });
+    expect(single.adjustments[0]).toContain("B leads on 1 of 2 KPI(s) (`endNetWorth` +20%)");
+    expect(single.adjustments[0]).toContain("one seeded run per side");
+    expect(single.adjustments[0]).toContain("--seed");
+    expect(single.adjustments[0]).not.toMatch(/Move toward B\.|Keep A\./);
+    const aRows = rows.map((row) => row.better === "b" ? { ...row, better: "a" as const } : row);
+    expect(compareDecisionHints({ rows: aRows, warnings: [] }).adjustments[0]).toContain("one seeded run per side");
+    const drawn = compareDecisionHints({ rows, warnings: [], samples: 16 });
+    expect(drawn.adjustments[0]).toContain("over 16 draws per side");
+    expect(drawn.adjustments[0]).not.toContain("--seed");
+  });
+
   it("names the strongest experiment lever and judges it against the objective", () => {
     const hints = experimentDecisionHints({
       candidates: [

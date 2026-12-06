@@ -16,6 +16,7 @@ import {
 import { resolve } from "path";
 import { z } from "zod";
 import { usageError } from "../errors";
+import { sameFile } from "../io/fileTargets";
 import { assertOutputNotInput } from "../io/writeOutput";
 import { option } from "../runtime/command";
 import { writeTextFile } from "../runtime/bun";
@@ -48,31 +49,105 @@ export function chartRequested(flags: ChartFlags): boolean {
   return Boolean(flags["chart-out"] || flags["chart-data-out"]);
 }
 
-/** The point budget, checked before any run starts so a bad flag fails fast. */
-export function chartMaxPoints(flags: ChartFlags): number {
+/**
+ * The point budget, checked before any run starts so a bad flag fails fast, with or without a chart output.
+ * Returns `undefined` when no chart is requested.
+ */
+export function chartMaxPoints(flags: ChartFlags): number | undefined {
+  let maxPoints: number;
   try {
-    return resolveChartMaxPoints(flags["chart-max-points"]);
+    maxPoints = resolveChartMaxPoints(flags["chart-max-points"]);
   } catch (error) {
     throw usageError(`--chart-max-points: ${error instanceof Error ? error.message : String(error)}`);
   }
+  return chartRequested(flags) ? maxPoints : undefined;
 }
 
+/** Candidate states kept per plotted point before LTTB, as `chartTraceEverySteps` oversamples. */
+const CHART_TRACE_OVERSAMPLE = 4;
+
+type TracedRun<S> = Readonly<{ start: S; end: S; trace?: readonly S[] }>;
+
+export type ChartTracePlan<S> = Readonly<{
+  /** Run fields to override: a runner trace, or an `until` that samples states when the step count is unknown. */
+  run: Readonly<{ trace?: Readonly<{ everySteps: number; keepActionsLog: false }>; until?: (state: S) => boolean }>;
+  /** Runner trace interval in steps, or `null` when the sampler thinned the states adaptively. */
+  everySteps: number | null;
+  /** The sampled states of the finished run, start and end included. The sampler saw that run's own states. */
+  states<T extends S>(run: TracedRun<T>): readonly T[];
+}>;
+
 /**
- * Runner trace options for a charted run. The interval keeps about four candidate states per plotted
- * point, so memory stays bounded for long runs. Without a duration, `maxSteps` bounds the step count.
- * The trace only records states; it does not change what the run computes.
+ * Bounded state sampling for a charted run. With a known step count (a duration, or `maxSteps`), the runner
+ * traces at an interval that keeps about four candidate states per plotted point. An until-only run has no
+ * step count, so the `until` check samples each state it sees into a buffer that halves itself and doubles
+ * its stride whenever it reaches twice the budget. Memory stays bounded either way. The trace and the
+ * sampler only record states; they do not change what the run computes.
  */
-export function chartTrace(args: Readonly<{
+export function chartTrace<S extends Readonly<{ t: number }>>(args: Readonly<{
   durationSec: number | undefined;
   maxSteps?: number;
   stepSec: number;
   maxPoints: number;
-}>): Readonly<{ trace: Readonly<{ everySteps: number; keepActionsLog: false }>; everySteps: number }> {
+  until?: (state: S) => boolean;
+}>): ChartTracePlan<S> {
   const totalSteps = args.durationSec !== undefined && args.stepSec > 0
     ? Math.ceil(args.durationSec / args.stepSec)
     : args.maxSteps;
-  const everySteps = chartTraceEverySteps({ totalSteps, maxPoints: args.maxPoints });
-  return { trace: { everySteps, keepActionsLog: false }, everySteps };
+  const until = args.until;
+  if (totalSteps !== undefined || !until) {
+    const everySteps = chartTraceEverySteps({ totalSteps, maxPoints: args.maxPoints, oversample: CHART_TRACE_OVERSAMPLE });
+    return {
+      run: { trace: { everySteps, keepActionsLog: false } },
+      everySteps,
+      states: <T extends S>(run: TracedRun<T>) => run.trace ?? [run.start, run.end],
+    };
+  }
+  const sampler = createThinningSampler<S>(args.maxPoints * CHART_TRACE_OVERSAMPLE);
+  return {
+    run: {
+      until: (state) => {
+        sampler.offer(state);
+        return until(state);
+      },
+    },
+    everySteps: null,
+    states: <T extends S>(run: TracedRun<T>) => sampler.states(run.start, run.end) as T[],
+  };
+}
+
+/**
+ * Keeps every `stride`-th offered state in time order. When the buffer reaches twice `budget`, it drops every
+ * other kept state and doubles the stride, so it holds at most `2 * budget` states for any run length.
+ */
+export function createThinningSampler<S extends Readonly<{ t: number }>>(budget: number): Readonly<{
+  offer(state: S): void;
+  states(start: S, end: S): S[];
+}> {
+  const limit = Math.max(2, Math.floor(budget)) * 2;
+  let kept: S[] = [];
+  let stride = 1;
+  let offered = 0;
+  let lastT = Number.NEGATIVE_INFINITY;
+  return {
+    offer(state) {
+      // The runner can check the same state again; only a later time is a new sample.
+      if (!(state.t > lastT)) return;
+      lastT = state.t;
+      if (offered++ % stride !== 0) return;
+      kept.push(state);
+      if (kept.length >= limit) {
+        kept = kept.filter((_, index) => index % 2 === 0);
+        stride *= 2;
+      }
+    },
+    states(start, end) {
+      const first = kept[0];
+      const out = first !== undefined && first.t <= start.t ? [...kept] : [start, ...kept];
+      if (out.at(-1)!.t < end.t) out.push(end);
+      return out;
+    },
+  };
 }
 
 type Amount<N> = Readonly<{ amount: N }>;
@@ -130,14 +205,15 @@ export async function writeChartArtifacts(
 ): Promise<Readonly<{ svg?: string; data?: string }>> {
   const svgPath = flags["chart-out"] ? resolve(process.cwd(), flags["chart-out"]) : undefined;
   const dataPath = flags["chart-data-out"] ? resolve(process.cwd(), flags["chart-data-out"]) : undefined;
-  if (svgPath && dataPath && svgPath === dataPath) {
+  // Same file includes a symlink, a hard link, or a symlinked parent directory, not only equal text.
+  if (svgPath && dataPath && sameFile(svgPath, dataPath)) {
     throw usageError("--chart-out and --chart-data-out must name different files");
   }
   for (const name of OTHER_OUTPUT_FLAGS) {
     const other = flags[name];
     if (!other) continue;
     const otherPath = resolve(process.cwd(), other);
-    if (otherPath === svgPath || otherPath === dataPath) {
+    if ((svgPath && sameFile(otherPath, svgPath)) || (dataPath && sameFile(otherPath, dataPath))) {
       throw usageError(`chart output paths must differ from --${name}`);
     }
   }

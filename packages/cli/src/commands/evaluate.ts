@@ -16,7 +16,7 @@ import { z } from "zod";
 import { seedOption } from "./_shared/seed";
 import { pluginOptions, type PluginOptionFlags } from "./_shared/plugin";
 import { loadRegistriesFromFlags } from "./_shared/plugin";
-import { ltvStageInputs, runLtvAnalysis } from "./ltv";
+import { ltvStageInputs, reportLtvAssumptions, runLtvAnalysis } from "./ltv";
 import { scenarioInvalidError, usageError } from "../errors";
 import { buildOutputMeta, deriveDeterministicRunId } from "../io/outputMeta";
 import { assertOutputNotInput, writeOutput } from "../io/writeOutput";
@@ -57,6 +57,20 @@ type EvaluateFlags = PluginOptionFlags &
     "fail-on": string;
   }>;
 
+/** The values above come from one seeded session. With draws, the population means follow them. */
+function monteCarloLines(monteCarlo: Record<string, any> | undefined): string[] {
+  if (!monteCarlo) return [];
+  const mean = (summary: { mean?: number | null } | undefined) =>
+    typeof summary?.mean === "number" && Number.isFinite(summary.mean) ? String(Number(summary.mean.toPrecision(6))) : "n/a";
+  return [
+    "- The values above are one seeded session.",
+    `- Monte Carlo draws: ${monteCarlo.draws}`,
+    `- Visible changes/min mean: ${mean(monteCarlo.visibleChangesPerMinute)}`,
+    `- Max no-reward gap sec mean: ${mean(monteCarlo.maxNoRewardGapSec)}`,
+    `- First visible completion: ${monteCarlo.firstVisible?.accounting?.completionRate ?? "unavailable"}`,
+  ];
+}
+
 function renderEvaluateMarkdown(output: Record<string, any>, unitCode: string, hints?: DecisionHints): string {
   const sections = [
     "# Evaluate Report",
@@ -77,6 +91,7 @@ function renderEvaluateMarkdown(output: Record<string, any>, unitCode: string, h
     `- Session pattern: ${output.experience.design.sessionPattern.id}`,
     `- Visible changes/min: ${output.experience.perceived.visibleChangesPerMinute}`,
     `- Max no-reward gap sec: ${output.experience.perceived.maxNoRewardGapSec}`,
+    ...monteCarloLines(output.experience.monteCarlo),
     "",
     "## LTV",
     "",
@@ -445,7 +460,8 @@ export default defineCommand({
       endNetWorthLog10: snapshot.endNetWorthLog10,
       monteCarlo,
       uxFlags: simulate.uxFlags,
-      monetizationConfigured: valid.scenario.monetization !== undefined,
+      // A monetization block can still leave value-bearing inputs on their built-in defaults.
+      monetizationConfigured: reportLtvAssumptions(valid.scenario).defaulted.length === 0,
     });
 
     if (flags["out-dir"]) {

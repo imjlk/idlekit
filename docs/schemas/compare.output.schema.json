@@ -57,7 +57,8 @@
               "properties": {
                 "a": { "type": "number" },
                 "b": { "type": "number" },
-                "tie": { "type": "number" }
+                "tie": { "type": "number" },
+                "undetermined": { "type": "number", "description": "Metrics named in _meta.comparisonWarnings. Present only when nonzero." }
               }
             }
           }

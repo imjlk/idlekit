@@ -85,6 +85,8 @@ export function renderCompareMarkdown(args: {
   results: readonly Record<string, unknown>[];
   milestoneKey?: string;
   warnings?: readonly CompareWarning[];
+  /** Fewest seeded runs behind a selected metric on either side. */
+  samples?: number;
 }): string {
   const warnings = args.warnings ?? [];
   const flagged = new Set(warnings.flatMap((warning) => warning.metrics));
@@ -157,7 +159,7 @@ export function renderCompareMarkdown(args: {
   lines.push(
     "",
     ...renderDecisionHints(
-      compareDecisionHints({ rows, warnings }),
+      compareDecisionHints({ rows, warnings, samples: args.samples }),
       { verify: flagged.size
         ? "Use the measurements in Comparison notes to check the next run."
         : "Use `idk experiment` to test the effect of an individual parameter." },

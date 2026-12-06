@@ -7,7 +7,12 @@ function cell(value: unknown): string {
 }
 
 function code(value: string): string {
-  return `\`${value.replaceAll("`", "'")}\``;
+  return `\`${value.replaceAll("`", "'").replace(/[\r\n]+/g, " ")}\``;
+}
+
+/** A code span inside a table cell: a pipe would split the row, so it is escaped. */
+function codeCell(value: string): string {
+  return code(value).replaceAll("|", "\\|");
 }
 
 /** Markdown report for `idk experiment --format md`. The full artifact stays in a JSON appendix. */
@@ -34,10 +39,13 @@ export function renderExperimentMarkdown(
         if (!metric) return "n/a";
         return metric.status === "observed" ? cell(metric.value) : `${cell(metric.value)} (${metric.status})`;
       });
-      const pareto = artifact.pareto.nonDominated.includes(candidate.id)
-        ? "non-dominated"
-        : artifact.pareto.uncompared.includes(candidate.id) ? "uncompared" : "dominated";
-      return `| ${code(candidate.id)} | ${values.join(" | ")} | ${candidate.constraintViolations.length ? candidate.constraintViolations.map(cell).join(", ") : "none"} | ${pareto} |`;
+      // Without objectives the experiment runs no Pareto comparison, so no candidate is ranked.
+      const pareto = objectives.length === 0
+        ? "n/a"
+        : artifact.pareto.nonDominated.includes(candidate.id)
+          ? "non-dominated"
+          : artifact.pareto.uncompared.includes(candidate.id) ? "uncompared" : "dominated";
+      return `| ${codeCell(candidate.id)} | ${values.join(" | ")} | ${candidate.constraintViolations.length ? candidate.constraintViolations.map(cell).join(", ") : "none"} | ${pareto} |`;
     }),
     "",
     "## Local sensitivity",
@@ -47,7 +55,7 @@ export function renderExperimentMarkdown(
           "| Dimension | Probe | Metric | Elasticity | Absolute change | Direction |",
           "| --- | --- | --- | --- | --- | --- |",
           ...artifact.elasticities.map((row) =>
-            `| ${code(row.dimensionId)} | ${code(row.candidateId)} | ${cell(row.metricId)} | ${row.status === "observed" ? cell(row.elasticity) : `n/a (${row.status})`} | ${cell(row.absoluteChange)} | ${row.direction} |`),
+            `| ${codeCell(row.dimensionId)} | ${codeCell(row.candidateId)} | ${cell(row.metricId)} | ${row.status === "observed" ? cell(row.elasticity) : `n/a (${row.status})`} | ${cell(row.absoluteChange)} | ${row.direction} |`),
           "",
           "- Elasticity is the relative metric change divided by the relative parameter change between the baseline and one probe. `--chart-out` draws the same table as a heatmap.",
         ]

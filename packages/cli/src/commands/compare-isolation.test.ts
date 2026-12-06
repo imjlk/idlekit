@@ -154,7 +154,8 @@ describe("compare run isolation", () => {
     const args = ["compare", scriptedPath, longerPath];
     const chart = resolve(dir, "different-durations.chart.json");
     const json = runCliJson([...args, "--metric", "endNetWorth", "--chart-data-out", chart]);
-    expect(json.better).toBe("b");
+    expect(json.better).toBe("undetermined");
+    expect(json.detail.measuredBetter).toBe("b");
     expect(json._meta.comparisonWarnings).toEqual([{
       code: "economy-duration", metrics: ["endNetWorth"], message: expect.stringContaining("A: 10s, B: 20s"),
     }]);
@@ -189,6 +190,12 @@ describe("compare run isolation", () => {
     }]);
     const kpis = JSON.parse(await readText(chart)).compare.kpis;
     expect(kpis.map((row: { better: string }) => row.better)).toEqual(["undetermined", "undetermined", "tie"]);
+    // JSON, Markdown, and the chart rank the same way.
+    expect(bundle.results.map((row: { better: string }) => row.better)).toEqual(["undetermined", "undetermined", "tie"]);
+    expect(bundle.summary.winners).toEqual({ a: 0, b: 0, tie: 1, undetermined: 2 });
+    const report = runCli([...args, "--bundle", "economy", "--format", "md"]).stdout;
+    expect(report.match(/\| undetermined \|$/gm)).toHaveLength(2);
+    expect(report.match(/\| tie \|$/gm)).toHaveLength(1);
     const eta = runCliJson([...args, "--metric", "etaToTargetWorth", "--target-worth", "20000", "--max-duration", "20"]);
     expect(eta._meta.comparisonWarnings[0].metrics).toEqual(["etaToTargetWorth"]);
     expect(runCliJson([...args, "--metric", "droppedRate"])._meta.comparisonWarnings).toBeUndefined();

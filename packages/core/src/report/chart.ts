@@ -71,7 +71,7 @@ export type CompareKpiRow = Readonly<{
   better: "a" | "b" | "tie" | "undetermined";
   /** (B - A) / |A| in percent. `null` when either side is missing, non-finite, or A is zero. */
   relativeChangePct: number | null;
-  /** log10(B) - log10(A) for amounts too large for a ratio. `null` when unavailable. */
+  /** log10(B) - log10(A) for amounts too large for a ratio. `null` unless both sides are positive. */
   log10Delta: number | null;
 }>;
 
@@ -296,7 +296,10 @@ export function buildProgressionChartData(args: Readonly<{
       points: growthRateSeries(primaryPoints),
     },
   ];
-  const milestones = [...(args.milestones ?? [])]
+  // A milestone without a finite time has no place on the time axis. It counts as left out.
+  const timed = (args.milestones ?? []).filter((m) => Number.isFinite(m.t));
+  const untimed = (args.milestones?.length ?? 0) - timed.length;
+  const milestones = timed
     .map((m) => ({ key: m.key, t: m.t, source: m.source }))
     .sort((a, b) => a.t - b.t || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return {
@@ -304,7 +307,7 @@ export function buildProgressionChartData(args: Readonly<{
     primarySeries: primary,
     series,
     milestones,
-    droppedMilestones: args.droppedMilestones ?? 0,
+    droppedMilestones: (args.droppedMilestones ?? 0) + untimed,
     sampling: {
       method: money.length > maxPoints ? "lttb" : "none",
       maxPoints,
@@ -328,6 +331,10 @@ function asText(value: unknown): string | null {
   return null;
 }
 
+function positiveDecimal(text: string): boolean {
+  return !text.trimStart().startsWith("-") && decimalLog10(text) !== null;
+}
+
 /** KPI rows of a compare result list. Values stay as measured text; the change columns are derived. */
 export function buildCompareKpiRows(results: readonly Readonly<Record<string, unknown>>[]): CompareKpiRow[] {
   return results.map((result) => {
@@ -346,8 +353,9 @@ export function buildCompareKpiRows(results: readonly Readonly<Record<string, un
     const relative = !underflow(a, na) && !underflow(b, nb) && Number.isFinite(na) && Number.isFinite(nb) && Number.isFinite(nb)
       ? na === nb ? 0 : na !== 0 ? ((nb - na) / Math.abs(na)) * 100 : null
       : null;
-    const la = a === null ? null : decimalLog10(a);
-    const lb = b === null ? null : decimalLog10(b);
+    // log10 of a magnitude drops the sign, so the delta is defined only when both sides are positive.
+    const la = a === null || !positiveDecimal(a) ? null : decimalLog10(a);
+    const lb = b === null || !positiveDecimal(b) ? null : decimalLog10(b);
     const better = result.better === "a" || result.better === "b" || result.better === "tie" ? result.better : "undetermined";
     return {
       metric,

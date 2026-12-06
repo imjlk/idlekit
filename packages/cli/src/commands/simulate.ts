@@ -31,7 +31,6 @@ import { readJsonFile, writeTextFile } from "../runtime/bun";
 import {
   chartMaxPoints,
   chartOptions,
-  chartRequested,
   chartTrace,
   createChartData,
   progressionChart,
@@ -149,8 +148,7 @@ export default defineCommand({
   },
   async handler({ flags, positional }) {
     const scenarioPath = positional[0];
-    const charted = chartRequested(flags);
-    const maxPoints = charted ? chartMaxPoints(flags) : undefined;
+    const maxPoints = chartMaxPoints(flags);
     if (!scenarioPath) {
       throw usageError(
         "Usage: idk simulate <scenario> [--duration <sec>] [--step <sec>] [--offline-seconds <sec>] [--resume <state.json>]",
@@ -332,10 +330,11 @@ export default defineCommand({
           maxSteps: effectiveScenario.run.maxSteps,
           stepSec: effectiveScenario.run.stepSec,
           maxPoints,
+          until: effectiveScenario.run.until,
         })
       : undefined;
     const run = runScenario(
-      charting ? { ...effectiveScenario, run: { ...effectiveScenario.run, trace: charting.trace } } : effectiveScenario,
+      charting ? { ...effectiveScenario, run: { ...effectiveScenario.run, ...charting.run } } : effectiveScenario,
     );
     const netWorth = effectiveScenario.model.netWorth?.(effectiveScenario.ctx, run.end) ?? run.end.wallet.money;
     const totalElapsedSec = priorElapsedSec + (offlineRun ? runElapsedSec(offlineRun) : 0) + runElapsedSec(run);
@@ -416,7 +415,7 @@ export default defineCommand({
       const observation = run.observation;
       const progression = progressionChart({
         E,
-        states: run.trace ?? [run.start, run.end],
+        states: charting.states(run),
         startT: run.start.t,
         unit: effectiveScenario.ctx.unit.code,
         primarySeries: valued ? "netWorth" : "money",

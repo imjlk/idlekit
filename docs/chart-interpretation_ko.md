@@ -46,11 +46,11 @@ bun run --cwd packages/cli dev -- experiment ../../examples/analysis/cafe-cost-g
 
 `compare`는 KPI마다 막대 하나를 그린다: A 대비 B의 변화율(%)이다. 모든 막대는 가장 큰 변화(최소 1%, 최대 1000%)를 한 척도로 공유한다. 더 큰 변화는 잘리고 텍스트에는 실제 값이 나온다. 색은 각 지표의 선호 방향 기준으로 더 나은 쪽이다: B가 낫으면 초록, A가 낫으면 주황, 동률이나 판정 불가면 회색. 괄호 안은 선호 방향(`higher` 또는 `lower`가 좋음)이다. 비율로 담기 어려운 큰 값은 자릿수 차이인 `Δlog10`으로 표시한다. 막대 아래 A(실선)와 B(점선)의 경제 실행 곡선은 차이가 어디서 벌어지는지 보여 준다.
 
-같은 경제 규칙이어도 A를 60초, B를 600초 실행하면 최종 잔액이 달라질 수 있다. 양쪽에 같은 `--duration`을 적용하고 실제 경과 시간을 확인한다. 금액 지표는 같은 화폐 단위로 비교한다. Markdown과 차트는 조건이 다른 지표를 `undetermined`로 표시한다.
+같은 경제 규칙이어도 A를 60초, B를 600초 실행하면 최종 잔액이 달라질 수 있다. 양쪽에 같은 `--duration`을 적용하고 실제 경과 시간을 확인한다. 금액 지표는 같은 화폐 단위로 비교한다. JSON, Markdown, 차트는 조건이 다른 지표를 `undetermined`로 표시한다.
 
 `idk review compare A.json B.json` 또는 `idk compare A.json B.json --format md`를 실행하면 **Changed scenario settings**에서 명령줄 옵션 적용 전의 입력값 차이를 최대 30개까지 볼 수 있다. 예를 들어 개인용 builder 스타터의 `/model/params/buyCostBase`는 A에서 `"20"`, B에서 `"16"`이다. 경로는 JSON Pointer로 표시하며 배열 인덱스는 0부터 시작한다. *absent*는 해당 파일에 그 설정이 없다는 뜻이다. 설명용 `meta` 블록은 생략한다. 개별 설정의 효과는 해당 값 하나만 바꿔 측정한다.
 
-JSON의 `better`와 번들 승리 횟수는 실측값의 순위를 담는다. 설계안을 선택할 때는 선택 필드인 `_meta.comparisonWarnings`도 확인한다. 각 항목은 고정된 `code`, 영향을 받는 `metrics`, 설명 `message`를 담는다. 예를 들어 `economy-duration`은 경과 시간 차이, `currency-unit`은 화폐 단위 차이를 뜻한다. 지표 목록이 비어 있으면 부가 측정값에 대한 참고 사항이다.
+JSON의 `better`와 번들 승리 횟수는 Markdown 보고서와 같은 규칙을 따른다. 선택 필드인 `_meta.comparisonWarnings` 배열에 나온 지표는 `better: "undetermined"`가 되고, `summary.winners.undetermined`로 세며, 실측 순위는 `detail.measuredBetter`에 남는다. 각 항목은 고정된 `code`, 영향을 받는 `metrics`, 설명 `message`를 담는다. 예를 들어 `economy-duration`은 경과 시간 차이, `currency-unit`은 화폐 단위 차이를 뜻한다. 지표 목록이 비어 있으면 부가 측정값에 대한 참고 사항이다.
 
 ## 민감도 히트맵
 

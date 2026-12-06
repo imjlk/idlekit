@@ -476,7 +476,7 @@
             "number",
             "null"
           ],
-          "description": "log10|B| - log10|A|, for amounts beyond the double range."
+          "description": "log10(B) - log10(A), for amounts beyond the double range. Null unless both sides are positive."
         }
       }
     }
