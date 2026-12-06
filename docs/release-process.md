@@ -17,49 +17,7 @@ Official support in v1: Bun `>=1.4.2` only. Node.js and browser runtimes are not
 
 The Bun minimum change has a prepared [Bun 1.4.2 and Gunshi migration guide](./bun-14-migration.md). The maintainer approved a `minor` bump for this migration. Review its changeset, migration guide, and release plan before the release PR is approved.
 
-## Sampo workflow
-
-Key files:
-
-- [../.sampo/config.toml](../.sampo/config.toml)
-- [../.sampo/changesets](../.sampo/changesets)
-- [../.github/workflows/release.yml](../.github/workflows/release.yml)
-
-Common commands:
-
-```bash
-bun run changeset:add
-bun run publish:gate
-bun run readme:smoke
-bun run compat:check
-bun run release:plan
-bun run release:version
-bun run release:publish
-bun run release:publish:dry-run
-```
-
-Operational setup helpers:
-
-```bash
-idk setup completions --shell zsh
-idk doctor --fix true --shell zsh
-idk setup plugin-trust --plugin ./custom-econ-plugin.ts --out ./.idk/plugin-trust.json
-```
-
 ## GitHub automation model
-
-`idlekit` keeps development and validation Bun-first:
-
-- CI installs and validates with Bun
-- local development commands use Bun
-- release-time registry publishing uses `npm publish` only
-
-Pushes to `main` and manual runs with `publish=false` prepare or update a Ready
-`release/main` PR from pending changesets, including versions, changelogs, and the
-Bun workspace lockfile. This works without branch protection. With no pending
-changesets, preparation is a no-op. It never merges the PR. After pushing the PR
-branch it dispatches CI, Docs Verify, and CodeQL on `release/main`, because pushes
-made with `GITHUB_TOKEN` do not start `pull_request` workflows.
 
 The pinned Sampo action's `release` command only edits versions and changelogs;
 the workflow creates the PR separately. Its `auto` command can fall through to
@@ -89,14 +47,6 @@ When npm already has every version, for example after a run whose uploads succee
 but whose tags or GitHub releases failed, the retry only verifies the registry; create
 any missing tag or GitHub release by hand.
 
-Only the `publish` job sets up Node/npm, installs the matching Sampo CLI, runs
-the publish gate and `readme:smoke`, and gets the OIDC permission for the `publish` step.
-Its commit must still match remote `main` before preflight and immediately before
-publishing. Preflight uses the same `TTSC_GO_CACHE_DIR` and ttsc plugin cache as CI, so
-its typecheck no longer rebuilds every plugin from a cold Go cache. The job only restores
-that cache: CI's `typecheck` job on `main` writes it, and the publish job never saves an
-entry.
-
 The publish job does not repeat the checks that CI already ran on the same commit.
 CI and Docs Verify start with Release on the push to `main`, so its preflight runs
 `bun run publish:gate --reuse-ci`. That first runs the steps that build and check the
@@ -121,18 +71,6 @@ older CI run, and the older Release run fails; the newer run publishes. A manual
 failed or cancelled CI run first. CodeQL is not required, because no gate step maps to
 it. Only the preflight step gets the job's `actions: read` token, as `CI_EVIDENCE_TOKEN`,
 and the gate removes it from every command it runs. `readme:smoke` runs after it.
-
-After publishing, `bun tools/release-registry.ts verify` waits for the
-new versions on the registry, rejects `workspace:` specs in their registry metadata,
-requires provenance for every current version except the locally bootstrapped ones in
-`PROVENANCE_EXEMPT`, installs every current version from npm, and checks `idk --version`.
-
-With `bun.lock` present and npm Trusted Publishing available, Sampo can pack with Bun
-and publish the tarball with npm. IdleKit uses npm for both packaging and publishing
-in CI and local dry runs. After the final commit check, the publish job moves `bun.lock`
-outside the checkout to select that path. An `always()` step restores the original bytes
-after success or failure. Local `release:publish` commands also move and restore the lockfile.
-After successful publication, Sampo creates version tags and GitHub releases.
 
 Repository Settings → Actions → General must allow GitHub Actions to create pull
 requests. A `GITHUB_TOKEN`-created PR can require a maintainer to approve its CI
@@ -177,34 +115,8 @@ NPM_CONFIG_USERCONFIG=$PWD/.npmrc.publish.local NPM_CONFIG_PROVENANCE=false bun 
 
 Then add the Trusted Publisher and set the package to require 2FA and disallow tokens.
 
-## Release checklist
-
-```bash
-bun run typecheck
-bun run runtime:check
-bun run test
-bun run build
-bun run docs:verify:quick
-bun run docs:verify
-bun run templates:check
-bun run install:smoke
-bun run readme:smoke
-bun run compat:check
-bun run public:check
-bun run replay:verify
-bun run publish:gate
-bun run release:plan
-bun run bench:sim:check
-bun run bench:sim:suite:check
-bun run kpi:report
-bun run kpi:regress
-bun run release:dry-run
-```
-
 ## Public repo notes
 
 - The Sampo action installs cargo-binstall only when none is on `PATH`, and then pipes an installer script from the cargo-binstall `main` branch that downloads `releases/latest`. The CI `changesets` job and both Release jobs run `.github/actions/cargo-binstall` first, which downloads cargo-binstall 1.25.1 and checks its sha256, so that unpinned path never runs. Bump the version and both digests there together.
 - cargo-binstall then downloads the `sampo-github-action` binary for the action's own version from the `bruits/sampo` GitHub release. `BINSTALL_STRATEGIES=crate-meta-data` stops the quick-install mirror and source-build fallbacks, and `BINSTALL_DISABLE_TELEMETRY` turns off its install statistics. That binary is not checksum-pinned by this repository, and the publish job runs it with `contents: write` and `id-token: write`. Review a Sampo action bump as a change to the publishing binary.
 - Protect `main` and review the release PR and its CI before merging it; merging publishes.
-- Other pushes and default manual runs only prepare a PR; `publish=true` retries a publication that failed.
-- The release workflow upgrades npm only inside GitHub Actions so local development can stay Bun-first.

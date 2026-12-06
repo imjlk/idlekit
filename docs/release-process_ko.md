@@ -14,21 +14,6 @@ v1 공식 지원 범위는 Bun `>=1.4.2`입니다. Node.js와 브라우저 런�
 
 ## 2) Sampo 워크플로우
 
-초기화는 이미 저장소에 반영되어 있습니다.
-
-- 설정 파일: [config.toml](../.sampo/config.toml)
-- pending changeset: [.sampo/changesets](../.sampo/changesets)
-- GitHub workflow: [release.yml](../.github/workflows/release.yml)
-
-변경을 추가할 때:
-
-```bash
-bun run changeset:add
-bun run publish:gate
-bun run readme:smoke
-bun run compat:check
-```
-
 ### Changeset 작성 규칙
 
 다음 조건이면 changeset이 필요합니다.
@@ -80,41 +65,7 @@ bun run release:plan
 
 `release:plan`은 changeset이 없는 경우도 informational 상태로 처리합니다.
 
-실제 version/changelog 갱신:
-
-```bash
-bun run release:version
-```
-
-실제 publish:
-
-```bash
-bun run release:publish
-```
-
-publish dry-run:
-
-```bash
-bun run release:publish:dry-run
-```
-
 ### GitHub 자동화 모델
-
-`idlekit`은 개발/검증은 Bun-first로 유지하고, 릴리즈 시점 배포에만 npm을 사용합니다.
-
-- CI와 로컬 개발: Bun
-- registry publish: `npm publish`
-- release orchestration: Sampo
-
-관련 workflow:
-
-- [release.yml](../.github/workflows/release.yml)
-
-`main` push와 `publish=false` 수동 실행은 보류 중인 changeset에서 버전, changelog,
-Bun workspace lockfile을 생성하고 Ready 상태의 `release/main` PR을 만들거나 갱신합니다.
-브랜치 보호 설정과 관계없이 동작하며, changeset이 없으면 아무 작업도 하지 않습니다.
-PR을 자동 머지하지 않습니다. `GITHUB_TOKEN`으로 push한 브랜치는 `pull_request` workflow를
-시작하지 않으므로, PR 브랜치를 push한 뒤 `release/main`에 CI, Docs Verify, CodeQL을 직접 실행합니다.
 
 고정한 Sampo action의 `release` 명령은 버전과 changelog만 변경하므로 PR 생성은
 워크플로가 따로 수행합니다. `auto`는 배포로 이어질 수 있어 사용하지 않습니다.
@@ -140,13 +91,6 @@ CI와 같은 규칙으로 changeset을 검증합니다. CLI pin과 action core�
 태그나 GitHub 릴리즈 생성이 실패한 경우처럼 npm에 모든 버전이 이미 있으면 재시도는 레지스트리
 확인만 합니다. 빠진 태그나 GitHub 릴리즈는 직접 만듭니다.
 
-`publish` job만 Node/npm과 대응하는 Sampo CLI를 설치하고 publish 게이트와
-`readme:smoke`를 거쳐 `publish` 단계에 OIDC 권한을 줍니다. preflight 전과 실제 배포
-직전에 커밋이 원격 `main`과 같은지 확인합니다. preflight는 CI와 같은 `TTSC_GO_CACHE_DIR`와
-ttsc plugin cache를 사용하므로, typecheck가 차가운 Go cache에서 모든 plugin을 다시 빌드하지
-않습니다. 이 job은 cache를 복원만 합니다. cache는 `main`에서 CI `typecheck` job이 쓰고, publish
-job은 항목을 저장하지 않습니다.
-
 publish job은 같은 커밋에서 CI가 이미 실행한 검사를 반복하지 않습니다. CI와 Docs Verify는
 `main` push에서 Release와 함께 시작하므로 preflight는 `bun run publish:gate --reuse-ci`를
 실행합니다. 먼저 배포할 패키지를 만들고 확인하는 단계 `build`, `install:smoke`,
@@ -170,19 +114,6 @@ publish job은 같은 커밋에서 CI가 이미 실행한 검사를 반복하지
 않습니다. job의 `actions: read` 토큰은 preflight 단계에만 `CI_EVIDENCE_TOKEN`으로 전달되고,
 게이트는 실행하는 모든 명령에서 이를 제거합니다. `readme:smoke`는 그 뒤에 실행합니다.
 
-배포 후 `bun tools/release-registry.ts verify`가
-레지스트리에 새 버전이 보일 때까지 기다린 뒤, 레지스트리 메타데이터의 `workspace:` 지정자를
-거부하고, `PROVENANCE_EXEMPT`에 있는 로컬 첫 배포 버전을 제외한 모든 현재 버전의 provenance를
-확인하고, 현재 버전을 npm에서 설치해
-`idk --version`을 확인합니다.
-
-`bun.lock`이 있고 npm Trusted Publishing을 사용할 수 있으면 Sampo는 Bun으로 패키지를 묶고
-npm으로 배포할 수 있습니다. IdleKit은 CI와 로컬 모의 배포에서 패키징과 배포에 모두 npm을
-사용합니다. publish job은 마지막 커밋을 확인한 뒤 이 경로를 선택하기 위해 `bun.lock`을
-checkout 밖으로 옮깁니다. 성공하거나 실패한 뒤에는 `always()` 단계에서 원본 바이트를
-복원합니다. 로컬 `release:publish` 명령도 잠금파일을 잠시 옮겼다가 복원합니다.
-배포가 성공하면 Sampo가 버전 태그와 GitHub 릴리즈를 생성합니다.
-
 저장소 Settings → Actions → General에서 GitHub Actions의 PR 생성을 허용해야 합니다.
 `GITHUB_TOKEN`으로 만든 PR의 CI 실행은 관리자의 승인이 필요할 수 있습니다.
 [GitHub 공식 안내](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)를 참고하세요.
@@ -194,8 +125,6 @@ checkout 밖으로 옮깁니다. 성공하거나 실패한 뒤에는 `always()` 
 - 로컬 preflight와 dry run은 `NPM_CONFIG_USERCONFIG=/path/to/.npmrc` 방식 지원
 
 npm에 아직 없는 패키지는 workflow를 신뢰하도록 설정할 수 없습니다. 첫 버전은 로컬에서 배포한 뒤, 다음 릴리즈 PR을 머지하기 전에 이 저장소와 `release.yml`로 Trusted Publishing을 설정합니다.
-
-즉, 평소 개발에서 npm을 쓰는 게 아니라, GitHub release 경로에서만 npm publish를 호출합니다.
 
 ### 로컬 publish preflight
 
@@ -228,49 +157,10 @@ NPM_CONFIG_USERCONFIG=$PWD/.npmrc.publish.local NPM_CONFIG_PROVENANCE=false bun 
 
 - 현재 설정은 `main`만 release branch로 취급합니다.
 - feature branch에서 릴리즈 계산을 보고 싶어서 `release:plan`은 `SAMPO_RELEASE_BRANCH=main`을 강제로 넣었습니다.
-- 릴리즈 PR을 머지한 `main` push가 배포합니다. 다른 push와 기본 수동 실행은 릴리즈 PR만 준비하고, `publish=true` 수동 실행은 실패한 배포의 재시도입니다.
-- npm 인증은 배포 job의 `publish` 단계에만 전달하며, 나머지 install/build/check는 Bun으로 실행합니다.
 - Sampo action은 `PATH`에 cargo-binstall이 없을 때만 설치하며, 그때 cargo-binstall `main` 브랜치의 설치 스크립트를 실행해 `releases/latest`를 내려받습니다. CI `changesets` job과 Release의 두 job은 먼저 `.github/actions/cargo-binstall`을 실행해 cargo-binstall 1.25.1을 내려받고 sha256을 확인하므로, 고정되지 않은 그 경로는 실행되지 않습니다. 버전과 두 digest는 그 파일에서 함께 올립니다.
 - 그다음 cargo-binstall이 action 자신의 버전에 해당하는 `sampo-github-action` 바이너리를 `bruits/sampo` GitHub release에서 내려받습니다. `BINSTALL_STRATEGIES=crate-meta-data`는 quick-install mirror와 소스 빌드 fallback을 막고, `BINSTALL_DISABLE_TELEMETRY`는 설치 통계를 끕니다. 이 바이너리는 저장소가 checksum으로 고정하지 않으며, publish job은 이를 `contents: write`, `id-token: write` 권한으로 실행합니다. Sampo action 버전 변경은 배포 바이너리 변경으로 검토합니다.
 
-## 3) 릴리즈 전 체크리스트
-
-```bash
-bun run typecheck
-bun run runtime:check
-bun run test
-bun run build
-bun run docs:verify:quick
-bun run docs:verify
-bun run templates:check
-bun run install:smoke
-bun run readme:smoke
-bun run compat:check
-bun run public:check
-bun run replay:verify
-bun run publish:gate
-bun run release:plan
-bun run bench:sim:check
-bun run bench:sim:suite:check
-bun run kpi:report
-bun run kpi:regress
-bun run release:dry-run
-```
-
-성공 기준:
-
-- 회귀 게이트(`kpi:regress`) 통과
-- artifact/output schema 테스트 통과
-- `tmp/release-dry-run.json` 생성
-
-## 4) 배포 산출물 확인
-
-- workspace 패키지 tarball 생성 확인(`npm pack --json`)
-- `@idlekit/money`, `@idlekit/core`, `@idlekit/cli` 버전 일관성 확인
-- `packages/cli`의 bin 이름이 `idk`인지 확인
-- `sampo release`가 package changelog/version을 정상 갱신했는지 확인
-
-## 5) 문제 발생 시 triage
+## 3) 문제 발생 시 triage
 
 1. 계약 실패: schema/test 우선 수정, 문서 동기화
 2. 성능 실패: bench 시나리오별 p95/RSS 확인 후 step/eventLog 정책 점검
