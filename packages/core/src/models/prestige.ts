@@ -54,10 +54,12 @@ export const prestigeVarsSchema = z
     level: z.number().int().nonnegative().default(0),
     /** `t` at which the current run started. Missing means the scenario start, which counts as `0`. */
     runStartT: z.number().finite().nonnegative().default(0),
+    /** Levels the last reset kept. Their price was paid in an earlier run, so the next gain does not count it. */
+    keptLevels: z.number().int().nonnegative().default(0),
   })
   .partial();
 
-export type PrestigeVars = ExponentialVars & Readonly<{ runStartT?: number }>;
+export type PrestigeVars = ExponentialVars & Readonly<{ runStartT?: number; keptLevels?: number }>;
 
 export type PrestigeGainPreview<N> = Readonly<{
   /** Whether the measure has reached the requirement and the gain is at least `minGain`. Run time is not checked. */
@@ -141,8 +143,20 @@ export function createPrestigeModel<N, U extends string = string>(
     return Number.isFinite(raw) && raw >= 0 ? raw : 0;
   };
 
+  const keptOf = (state: SimState<N, U, PrestigeVars>): number => {
+    const raw = Number(state.vars?.keptLevels ?? 0);
+    return Number.isInteger(raw) && raw > 0 ? Math.min(raw, core.levelOf(state)) : 0;
+  };
+
+  /** This run's net worth: the wallet plus the price of the levels bought since the last reset. */
+  const runWorth = (ctx: SimContext<N, U, PrestigeVars>, state: SimState<N, U, PrestigeVars>): N => {
+    const kept = keptOf(state);
+    const bought = core.price(ctx.E, kept, core.levelOf(state) - kept);
+    return finiteAmount(ctx.E, ctx.E.add(state.wallet.money.amount, bought), PRESTIGE_MODEL_ID, "net worth");
+  };
+
   const gainAt = (ctx: SimContext<N, U, PrestigeVars>, state: SimState<N, U, PrestigeVars>): N =>
-    prestigePointsFor(ctx.E, rules, netWorth(ctx, state));
+    prestigePointsFor(ctx.E, rules, runWorth(ctx, state));
 
   const ready = (ctx: SimContext<N, U, PrestigeVars>, state: SimState<N, U, PrestigeVars>): boolean => {
     if (state.t - runStartOf(state) < rules.minRunSec) return false;
@@ -156,6 +170,7 @@ export function createPrestigeModel<N, U extends string = string>(
   ): SimState<N, U, PrestigeVars> => {
     const E = ctx.E;
     const starter = amountOf(E, rules.starterCash, PRESTIGE_MODEL_ID, "prestige.starterCash");
+    const kept = Math.min(rules.keepLevels, core.levelOf(state));
     const nextPoints = finiteAmount(E, E.add(state.prestige.points, gained), PRESTIGE_MODEL_ID, "prestige points");
     return {
       ...state,
@@ -172,8 +187,9 @@ export function createPrestigeModel<N, U extends string = string>(
       },
       vars: {
         ...(state.vars ?? {}),
-        level: Math.min(rules.keepLevels, core.levelOf(state)),
+        level: kept,
         runStartT: state.t,
+        keptLevels: kept,
       },
     };
   };

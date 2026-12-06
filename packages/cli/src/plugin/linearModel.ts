@@ -25,11 +25,11 @@ function ownedCount(state: { vars?: LinearVars } | undefined): number {
 }
 
 /** Commands that build the number engine themselves and take no --engine flag. */
-export const NUMBER_ONLY_COMMANDS = ["report", "analyze", "eta", "growth", "prestige-cycle", "reset-policy"] as const;
+export const NUMBER_ONLY_COMMANDS = ["report", "analyze", "eta", "growth", "prestige-cycle"] as const;
 
 function finiteLinearAmount<N>(E: Engine<N>, value: N, label: string): N {
   if (!E.isFinite(value)) {
-    throw cliError("SCENARIO_INVALID", `linear ${label} exceeds the selected engine's finite range. Use --engine breakInfinity with simulate/evaluate/experience/ltv/compare/tune/balance for a large economy, or reduce the inputs.`, {
+    throw cliError("SCENARIO_INVALID", `linear ${label} exceeds the selected engine's finite range. Use --engine breakInfinity with simulate/evaluate/experience/ltv/compare/tune/balance/optimize/sensitivity/reset-policy for a large economy, or reduce the inputs.`, {
       hint: `${NUMBER_ONLY_COMMANDS.join(", ")} run only the number engine; reduce their inputs.`,
     });
   }

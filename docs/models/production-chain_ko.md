@@ -56,7 +56,7 @@ Vars: 레시피 id별 `levels`, 자원 id별 10진 문자열 `stock`.
 
 ## 액션과 마일스톤
 
-- `build.<recipe>`(kind `buy`): 게이트를 만족하고 `maxLevel` 미만일 때 가능하다. primary로 결제하면 묶음 크기 1, 10, 25, 100, 자원으로 결제하면 재고를 확인·차감하고 크기 1 견적 하나만 있다. `deltaIncomePerSec`는 추가 레벨이 더하는 정상 상태 가치(초당 primary + 잉여 자원의 `valueInPrimary`)에 배율을 곱한 값이다. 그래서 greedy는 체인을 막는 단계를 먼저 짓는다.
+- `build.<recipe>`(kind `buy`): 게이트를 만족하고 `maxLevel` 미만일 때 가능하다. primary로 결제하면 묶음 크기 1, 10, 25, 100, 자원으로 결제하면 재고를 확인·차감하고 크기 1 견적 하나만 있다. `deltaIncomePerSec`는 추가 레벨이 더하는 정상 상태 가치이며, 배율은 `evolve`와 같은 방식으로 적용된다. primary 출력에 배율을 곱하고, primary 입력을 빼고, 잉여 자원의 `valueInPrimary`를 더한다. 잠긴 레시피는 레벨이 있어도 게이트가 열릴 때까지 아무것도 기여하지 않는다. 그래서 greedy는 체인을 막는 단계를 먼저 짓는다.
 - 게이트가 있는 레시피의 게이트가 처음 열리면 `production-chain.<recipe>.unlocked` 마일스톤이 발생한다.
 
 순자산은 지갑 + `Σ 재고 * valueInPrimary` + 모든 레시피 레벨에 지불한 가격이다.

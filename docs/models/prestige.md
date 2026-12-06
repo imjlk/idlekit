@@ -40,15 +40,15 @@ The [`exponential`](./exponential.md) generator plus a first-class reset. A rese
 | `starterCash` | `"0"` | Wallet after a reset |
 | `keepLevels` | `0` | Generator levels kept through a reset |
 
-Vars: `level` and `runStartT`, the `t` at which the current run started (default `0`).
+Vars: `level`, `runStartT`, the `t` at which the current run started (default `0`), and `keptLevels`, the levels the last reset kept (default `0`).
 
 ## The reset
 
-`prestige.reset` (kind `prestige`, no cost) is offered when the run is at least `minRunSec` old and the gain is at least `minGain`. The gain is read from net worth, wallet plus the price paid for current levels, so spending does not lower it. Applying it:
+`prestige.reset` (kind `prestige`, no cost) is offered when the run is at least `minRunSec` old and the gain is at least `minGain`. The gain is read from the run's net worth: the wallet plus the price paid for the levels bought since the last reset, so spending does not lower it. Levels kept through a reset were paid for in an earlier run and do not count again. `netWorth` still values every level held. Applying it:
 
 - sets the wallet to `starterCash`, clears the settlement bucket, and sets `maxMoneyEver` to `starterCash`
 - adds one to `prestige.count`, adds the gain to `prestige.points`, and recomputes `prestige.multiplier` from the total
-- keeps `min(keepLevels, level)` levels and sets `runStartT` to the reset time
+- keeps `min(keepLevels, level)` levels, records that count in `keptLevels`, and sets `runStartT` to the reset time
 
 The model also exposes the same rules as a `Model.prestige` spec (`pointsFrom`, `multiplierFrom`, `resetState`), for callers that read the spec. The milestone `prestige.reset-available` fires when a reset first becomes available in a run.
 

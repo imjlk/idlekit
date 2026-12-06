@@ -29,7 +29,7 @@ English version: [multi-currency.md](./multi-currency.md)
 | --- | --- | --- |
 | `primary.idleIncome` | `"1"` | 생산기가 없을 때 지갑의 초당 수입 |
 | `primary.cap` | 없음 | 매 틱 뒤 지갑을 이 값으로 자른다. 넘친 양은 `overflow` 규칙으로 보낼 수 있다 |
-| `currencies[]` | 1개 이상 | `id`, `initial`(`"0"`), `cap`, `valueInPrimary`(`1`, 순자산과 견적에 사용. `0`이면 제외), `idleIncome`(`"0"`) |
+| `currencies[]` | 1개 이상 | `id`, `initial`(`"0"`), `cap`(초기값을 포함한 잔액은 최대 cap으로 읽힌다), `valueInPrimary`(`1`, 순자산과 견적에 사용. `0`이면 제외), `idleIncome`(`"0"`) |
 | `generators[]` | 1개 이상 | `id`, `produces`(`"primary"`), `incomePerLevel`(`"1"`), `costCurrency`(`"primary"`), `costBase`(`"10"`), `costGrowth`(`1.15`), `maxLevel` |
 | `exchanges[]` | `[]` | `id`, `from`, `to`, `rate`(`from` 1단위당 `to` 수량), `fee`는 `[0, 1)`, `lot`(`"1"`, 수동 환전 1회 수량) |
 | `autoConvert[]` | `[]` | `exchange`, `mode`(`overflow`는 상한이 버릴 양을, `surplus`는 `keep` 초과분 전부를 변환), `keep`(`"0"`) |
