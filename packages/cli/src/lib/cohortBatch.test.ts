@@ -27,6 +27,26 @@ describe("cohort batch CSV", () => {
     expect(validateSchema(batch)).toBe(true);
   });
 
+  it("keeps quoted user ids literal, as the JSON form does", () => {
+    const batch = parseCohortBatchCsv([
+      "cohort_id,observed_through_day,user_id,day",
+      'w1,1," p1 ",0',
+      "w1,1,p1,0",
+      'w1,1, "p1" ,1',
+    ].join("\n"));
+    expect(batch.cohorts[0]!.rows.map(row => row.userId)).toEqual([" p1 ", "p1", "p1"]);
+    expect(() => parseCohortBatchCsv(["cohort_id,observed_through_day,user_id,day", 'w1,1,"  ",0'].join("\n"))).toThrow("empty user_id");
+  });
+
+  it("rejects quotes that are not at a field boundary", () => {
+    const header = "cohort_id,observed_through_day,user_id,day";
+    for (const line of ['w1,1,u"1",0', 'w1,1,"u1"suffix,0', 'w1,1,"u1" x,0']) {
+      expect(() => parseCohortBatchCsv([header, line].join("\n"))).toThrow("CSV parse error");
+    }
+    // An escaped quote inside a quoted field stays allowed.
+    expect(parseCohortBatchCsv([header, 'w1,1,"u""1",0'].join("\n")).cohorts[0]!.rows[0]!.userId).toBe('u"1');
+  });
+
   it("rejects unknown columns, missing required columns and inconsistent cohort fields", () => {
     for (const csv of [
       "cohort_id,observed_through_day,user_id,day,email\nw1,7,u1,0,a@example.com",

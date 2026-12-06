@@ -84,29 +84,35 @@ export function validateCohortBatch(input: unknown): CohortBatchValidation {
     else ids.add(value.id);
     if (value.variant !== undefined && (typeof value.variant !== "string" || !ID_PATTERN.test(value.variant))) issues.push({ path: `${path}.variant`, message: "variant must match [A-Za-z0-9][A-Za-z0-9._:-]{0,127}" });
     if (value.installDate !== undefined && (typeof value.installDate !== "string" || !validDate(value.installDate))) issues.push({ path: `${path}.installDate`, message: "installDate must be a valid YYYY-MM-DD date" });
-    if (typeof value.observedThroughDay !== "number" || !Number.isSafeInteger(value.observedThroughDay) || value.observedThroughDay < 0) issues.push({ path: `${path}.observedThroughDay`, message: "observedThroughDay must be a nonnegative safe integer" });
+    const cutoffValid = typeof value.observedThroughDay === "number" && Number.isSafeInteger(value.observedThroughDay) && value.observedThroughDay >= 0;
+    if (!cutoffValid) issues.push({ path: `${path}.observedThroughDay`, message: "observedThroughDay must be a nonnegative safe integer" });
     if (!Array.isArray(value.rows) || value.rows.length === 0) { issues.push({ path: `${path}.rows`, message: "rows must be a non-empty array" }); continue; }
     const presence = new Map<string, number>();
+    // Rows whose own fields have the right types can still be observed, so export-contract
+    // errors (such as a missing day-0 record) arrive with field errors in one pass.
+    let rowsTyped = true;
     for (const [rowIndex, row] of value.rows.entries()) {
-      if (!record(row)) { issues.push({ path: `${path}.rows[${rowIndex}]`, message: "Row must be an object" }); continue; }
+      if (!record(row)) { issues.push({ path: `${path}.rows[${rowIndex}]`, message: "Row must be an object" }); rowsTyped = false; continue; }
       for (const key of Object.keys(row)) {
         if (!ROW_KEYS.has(key)) issues.push({ path: `${path}.rows[${rowIndex}].${key}`, message: "Unknown row field" });
-        else presence.set(key, (presence.get(key) ?? 0) + 1);
+        // An explicit undefined is an omitted (unmeasured) value, not a measurement.
+        else if (row[key] !== undefined) presence.set(key, (presence.get(key) ?? 0) + 1);
       }
-      if (typeof row.userId !== "string" || !row.userId.trim()) issues.push({ path: `${path}.rows[${rowIndex}].userId`, message: "userId must be a non-empty string" });
-      if (typeof row.day !== "number") issues.push({ path: `${path}.rows[${rowIndex}].day`, message: "day must be a number" });
-      if (row.active !== undefined && typeof row.active !== "boolean") issues.push({ path: `${path}.rows[${rowIndex}].active`, message: "active must be boolean" });
+      if (typeof row.userId !== "string" || !row.userId.trim()) { issues.push({ path: `${path}.rows[${rowIndex}].userId`, message: "userId must be a non-empty string" }); rowsTyped = false; }
+      if (typeof row.day !== "number") { issues.push({ path: `${path}.rows[${rowIndex}].day`, message: "day must be a number" }); rowsTyped = false; }
+      if (row.active !== undefined && typeof row.active !== "boolean") { issues.push({ path: `${path}.rows[${rowIndex}].active`, message: "active must be boolean" }); rowsTyped = false; }
       for (const key of ["iapRevenue", "adRevenue", "acquisitionCost"] as const) {
-        if (row[key] !== undefined && typeof row[key] !== "number") issues.push({ path: `${path}.rows[${rowIndex}].${key}`, message: `${key} must be a number` });
+        if (row[key] !== undefined && typeof row[key] !== "number") { issues.push({ path: `${path}.rows[${rowIndex}].${key}`, message: `${key} must be a number` }); rowsTyped = false; }
       }
     }
     for (const key of ["iapRevenue", "adRevenue"] as const) {
       const count = presence.get(key) ?? 0;
       if (count !== 0 && count !== value.rows.length) issues.push({ path: `${path}.rows`, message: `${key} must be on every row of the cohort or none; an omitted value is unmeasured, not zero` });
     }
-    if (issues.length !== before) continue;
+    if (!rowsTyped || !cutoffValid) continue;
     try {
       const observation = observeCohort(value.rows as CohortActivityRow[], value.observedThroughDay as number);
+      if (issues.length !== before) continue;
       cohorts.push({
         id: value.id as string,
         variant: (value.variant as string | undefined) ?? null,
@@ -289,48 +295,139 @@ export type RetentionDriftFinding = Readonly<{
   observed: number;
   differencePercentagePoints: number;
   interval95: Readonly<{ min: number; max: number }>;
-  /** The assumption lies outside the cohort's Wilson 95% interval. */
+  /** The assumption lies outside the cohort's Wilson 95% interval. Informational: it is not corrected for multiplicity. */
   assumptionOutsideInterval: boolean;
+  /** Exact two-sided binomial p-value for "observed retention equals the assumption" (installs assumed independent). */
+  pValue: number;
+  /** Holm step-down level this day was tested at: family alpha / (comparisons - rank + 1). */
+  adjustedAlpha: number;
+  /** The assumption is rejected under Holm's family-wise correction over every compared cohort and day. */
+  significant: boolean;
   drift: boolean;
 }>;
 
 export type RetentionDriftReport = Readonly<{
   status: "drift" | "within-threshold" | "no-comparable-days";
   thresholdPercentagePoints: number;
+  /** When true, a day drifts only if its assumption is `significant` after the family-wise correction. */
   requireIntervalExclusion: boolean;
+  /** Family-wise error rate for the whole check. */
+  alpha: number;
+  /** Number of compared cohort days in the family. */
+  comparisons: number;
+  correction: "holm";
   findings: readonly RetentionDriftFinding[];
 }>;
 
+export type RetentionDriftOptions = Readonly<{
+  thresholdPercentagePoints?: number;
+  requireIntervalExclusion?: boolean;
+  /** Family-wise significance level (default 0.05). */
+  alpha?: number;
+}>;
+
+export type BatchRetentionDrift = Readonly<{
+  alpha: number;
+  comparisons: number;
+  correction: "holm";
+  /** One report per input cohort, in input order. */
+  reports: readonly RetentionDriftReport[];
+}>;
+
 /**
- * Compare observed anchors with explicit assumptions. A day drifts when the absolute
- * difference reaches the threshold and, by default, the assumption also lies outside
- * the Wilson 95% interval (so a small cohort's noise alone does not alert).
+ * Exact two-sided binomial p-value for H0: rate = assumption: the probability of every
+ * count no more likely than the observed one (the minimum-likelihood rule of R's binom.test).
+ * Exact p-values keep Holm's family-wise bound valid for cohorts of any size, where a
+ * normal approximation would overstate the evidence from a handful of installs.
  */
-export function detectRetentionDrift(
-  observation: CohortObservation,
-  assumptions: RetentionAssumptions,
-  options: Readonly<{ thresholdPercentagePoints?: number; requireIntervalExclusion?: boolean }> = {},
-): RetentionDriftReport {
+function exactBinomialPValue(successes: number, trials: number, assumption: number): number {
+  if (assumption <= 0) return successes === 0 ? 1 : 0;
+  if (assumption >= 1) return successes === trials ? 1 : 0;
+  // log P(X = k) by the recurrence P(k + 1) / P(k) = (n - k) / (k + 1) * p / (1 - p).
+  const step = Math.log(assumption) - Math.log1p(-assumption);
+  const logAt = (k: number, previous: number) => previous + Math.log((trials - k) / (k + 1)) + step;
+  const atZero = trials * Math.log1p(-assumption);
+  let log = atZero;
+  for (let k = 0; k < successes; k++) log = logAt(k, log);
+  // Counts within a relative 1e-7 of the observed likelihood count as equally likely.
+  const limit = log + Math.log1p(1e-7);
+  let total = 0;
+  log = atZero;
+  for (let k = 0; k <= trials; k++) {
+    if (log <= limit) total += Math.exp(log);
+    if (k < trials) log = logAt(k, log);
+  }
+  return Math.min(1, total);
+}
+
+/**
+ * Compare observed anchors with explicit assumptions for several cohorts as one family.
+ * Each compared cohort day gets an exact binomial p-value; Holm's step-down procedure over
+ * every cohort day keeps the chance of any significant finding at most `alpha` when all
+ * assumptions hold and installs are independent. A day drifts when the absolute difference
+ * reaches the threshold and, by default, the assumption is rejected after that correction
+ * (so noise alone does not alert). Without that requirement the threshold alone decides
+ * and there is no error-rate bound.
+ */
+export function detectBatchRetentionDrift(
+  cohorts: readonly Readonly<{ observation: CohortObservation; assumptions: RetentionAssumptions }>[],
+  options: RetentionDriftOptions = {},
+): BatchRetentionDrift {
   const thresholdPercentagePoints = options.thresholdPercentagePoints ?? 5;
   if (!(Number.isFinite(thresholdPercentagePoints) && thresholdPercentagePoints >= 0 && thresholdPercentagePoints <= 100)) {
     throw new RangeError("Drift threshold must be finite and in 0..100 percentage points");
   }
   const requireIntervalExclusion = options.requireIntervalExclusion ?? true;
-  const comparison = compareRetention(observation, assumptions);
-  const findings: RetentionDriftFinding[] = [];
-  for (const [index, row] of comparison.entries()) {
-    if (row.status !== "compared") continue;
-    const interval = observation.retention[index]!.interval95!;
-    const outside = row.assumption! < interval.min || row.assumption! > interval.max;
-    const difference = row.differencePercentagePoints!;
-    findings.push({
-      day: row.day, assumption: row.assumption!, observed: row.observed!, differencePercentagePoints: difference,
-      interval95: interval, assumptionOutsideInterval: outside,
-      drift: Math.abs(difference) + 1e-9 >= thresholdPercentagePoints && (!requireIntervalExclusion || outside),
-    });
+  const alpha = options.alpha ?? 0.05;
+  assertAlpha(alpha);
+  type Draft = { cohort: number; day: number; assumption: number; observed: number; difference: number; interval: Readonly<{ min: number; max: number }>; outside: boolean; pValue: number; adjustedAlpha: number; significant: boolean };
+  const drafts: Draft[][] = cohorts.map(({ observation, assumptions }, cohort) => {
+    const rows: Draft[] = [];
+    for (const [index, row] of compareRetention(observation, assumptions).entries()) {
+      if (row.status !== "compared") continue;
+      const point = observation.retention[index]!;
+      const interval = point.interval95!;
+      rows.push({
+        cohort, day: row.day, assumption: row.assumption!, observed: row.observed!, difference: row.differencePercentagePoints!,
+        interval, outside: row.assumption! < interval.min || row.assumption! > interval.max,
+        pValue: exactBinomialPValue(point.activeUsers!, point.users, row.assumption!), adjustedAlpha: alpha, significant: false,
+      });
+    }
+    return rows;
+  });
+  // Holm: test p-values in ascending order at alpha / (m - rank); stop at the first acceptance.
+  const family = drafts.flat().sort((a, b) => a.pValue - b.pValue || a.cohort - b.cohort || a.day - b.day);
+  const comparisons = family.length;
+  let rejecting = true;
+  for (const [rank, draft] of family.entries()) {
+    draft.adjustedAlpha = alpha / (comparisons - rank);
+    rejecting = rejecting && draft.pValue < draft.adjustedAlpha;
+    draft.significant = rejecting;
   }
-  const status = findings.length === 0 ? "no-comparable-days" : findings.some(finding => finding.drift) ? "drift" : "within-threshold";
-  return { status, thresholdPercentagePoints, requireIntervalExclusion, findings };
+  const reports = drafts.map((rows): RetentionDriftReport => {
+    const findings = rows.map((row): RetentionDriftFinding => ({
+      day: row.day, assumption: row.assumption, observed: row.observed, differencePercentagePoints: row.difference,
+      interval95: row.interval, assumptionOutsideInterval: row.outside,
+      pValue: row.pValue, adjustedAlpha: row.adjustedAlpha, significant: row.significant,
+      drift: Math.abs(row.difference) + 1e-9 >= thresholdPercentagePoints && (!requireIntervalExclusion || row.significant),
+    }));
+    const status = findings.length === 0 ? "no-comparable-days" : findings.some(finding => finding.drift) ? "drift" : "within-threshold";
+    return { status, thresholdPercentagePoints, requireIntervalExclusion, alpha, comparisons, correction: "holm", findings };
+  });
+  return { alpha, comparisons, correction: "holm", reports };
+}
+
+/**
+ * Drift for one cohort: `detectBatchRetentionDrift` with a family of this cohort's
+ * compared days. Check several cohorts with the batch function, so the correction
+ * covers all of them.
+ */
+export function detectRetentionDrift(
+  observation: CohortObservation,
+  assumptions: RetentionAssumptions,
+  options: RetentionDriftOptions = {},
+): RetentionDriftReport {
+  return detectBatchRetentionDrift([{ observation, assumptions }], options).reports[0]!;
 }
 
 // --- experiment design --------------------------------------------------------
@@ -423,7 +520,8 @@ export function planRetentionExperiment(args: Readonly<{
   let enrollmentDays: number | null = null;
   if (args.dailyInstalls !== undefined) {
     if (!(Number.isFinite(args.dailyInstalls) && args.dailyInstalls > 0)) throw new RangeError("dailyInstalls must be positive");
-    enrollmentDays = Math.max(7, Math.ceil(totalUsers / args.dailyInstalls));
+    // Whole weeks, so every weekday and weekend install day appears equally in each group.
+    enrollmentDays = 7 * Math.max(1, Math.ceil(Math.ceil(totalUsers / args.dailyInstalls) / 7));
   }
   const recommendations = [
     `Enroll at least ${usersPerGroup} new installs per group and read D${args.retentionDay} only after every enrolled install is fully observed through day ${args.retentionDay}.`,
@@ -433,7 +531,7 @@ export function planRetentionExperiment(args: Readonly<{
     "Assign groups at install time with a stable hash of a local pseudonymous ID; never reassign a player between groups.",
     "Enroll for whole weeks (at least 7 days) so weekday and weekend installs appear in every group.",
     "Fix the readout day and metric before launch. Repeatedly peeking and stopping on a significant hint inflates false positives.",
-    "Export each group as its own complete cohort (or one cohort per group and install date) in the cohort batch format, then run idk telemetry compare with the control as baseline.",
+    `Export each group as its own complete cohort (or one cohort per group and install date) in the cohort batch format, then run idk telemetry compare <batch> --baseline <control cohort id> --alpha ${adjustedAlpha} so the readout uses the planned per-comparison alpha.`,
   ];
   if (comparisons > 1) recommendations.push(`The plan uses alpha ${adjustedAlpha} per comparison (Bonferroni for ${comparisons} treatments).`);
   if (enrollmentDays === null) recommendations.push("Pass dailyInstalls to estimate the enrollment period and the earliest readout day.");
@@ -470,10 +568,14 @@ function fnv1a(text: string): number {
   return hash >>> 0;
 }
 
-/** Deterministic, uniform group assignment for a local pseudonymous user ID. */
+/** Deterministic, uniform group assignment for a local pseudonymous user ID. Group ids must be unique non-empty strings. */
 export function assignExperimentGroup(userId: string, experimentId: string, groupIds: readonly string[]): string {
   if (typeof userId !== "string" || !userId) throw new RangeError("userId must be a non-empty string");
+  if (typeof experimentId !== "string") throw new RangeError("experimentId must be a string");
   if (groupIds.length === 0) throw new RangeError("At least one group is required");
+  for (const id of groupIds) if (typeof id !== "string" || !id) throw new RangeError("Experiment group ids must be non-empty strings");
+  // A repeated id would take several hash buckets and break the uniform split.
+  if (new Set(groupIds).size !== groupIds.length) throw new RangeError("Experiment group ids must be unique");
   return groupIds[fnv1a(`${experimentId}\u0000${userId}`) % groupIds.length]!;
 }
 
