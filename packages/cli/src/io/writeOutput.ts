@@ -9,6 +9,11 @@ import { ancestorFile, sameFile as sameFileTarget } from "./fileTargets";
 
 export type OutputFormat = "json" | "md" | "csv";
 
+/** One table cell. A nested object or array is written as compact JSON instead of `[object Object]`. */
+function scalarText(value: unknown): string {
+  return value !== null && typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
 function toCsv(data: unknown): string {
   if (!Array.isArray(data)) {
     return `value\n${JSON.stringify(data)}`;
@@ -29,8 +34,7 @@ function toCsv(data: unknown): string {
     rows.push(
       keys
         .map((k) => {
-          const v = r[k];
-          const raw = v === undefined ? "" : String(v);
+          const raw = r[k] === undefined ? "" : scalarText(r[k]);
           if (raw.includes(",") || raw.includes('"') || raw.includes("\n")) {
             return `"${raw.replaceAll('"', '""')}"`;
           }
@@ -63,7 +67,7 @@ function toMarkdown(input: unknown): string {
   const sep = `| ${keys.map(() => "---").join(" | ")} |`;
   const rows = data.map((row) => {
     const r = row as Record<string, unknown>;
-    return `| ${keys.map((k) => String(r[k] ?? "")).join(" | ")} |`;
+    return `| ${keys.map((k) => scalarText(r[k] ?? "").replaceAll("|", "\\|").replace(/[\r\n]+/g, " ")).join(" | ")} |`;
   });
 
   return [head, sep, ...rows].join("\n");
