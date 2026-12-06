@@ -11,10 +11,29 @@ describe("number engine boundaries", () => {
     }
   });
 
+  it("rejects the same corrupt strings on both engines", () => {
+    for (const text of ["", " ", "\n", "abc", "1abc", "1,000", "1_000", "0x10", "0b11", "0o7", "1e", "e5", "-NaN", "nan", "infinity", "1e5.", "1e.5"]) {
+      expect(() => N.from(text)).toThrow(/Invalid number string/);
+      expect(() => D.from(text)).toThrow(/Invalid number string/);
+    }
+    // A fractional exponent is break_infinity notation; the Number engine has no reading for it.
+    expect(() => N.from("1e5.5")).toThrow(/Invalid number string/);
+    expect(D.absLog10(D.from("1e400.5"))).toBeCloseTo(400.5, 9);
+    for (const [text, value] of [["+1.5", 1.5], [".5", 0.5], ["5.", 5], ["  2E3  ", 2000], ["-1e-7", -1e-7]] as const) {
+      expect(N.from(text)).toBe(value);
+      expect(D.toNumber(D.from(text))).toBe(value);
+    }
+  });
+
   it("still reads every string its own toString writes", () => {
     for (const value of [0, 1.5, -2e-300, Number.MAX_VALUE, Number.MIN_VALUE, Infinity, -Infinity, Number.NaN]) {
       expect(Object.is(N.from(N.toString(value)), value)).toBeTrue();
     }
+    for (const text of ["0", "1.5", "-2e-300", "1e+400", "-9.995e+1000", "1e1000000000000000000000", "NaN"]) {
+      const value = D.from(text);
+      expect(D.toString(D.from(D.toString(value)))).toBe(D.toString(value));
+    }
+    expect(D.toString(D.from("Infinity"))).toBe(D.toString(D.from(Infinity)));
   });
 
   it("compares equal infinities as equal", () => {
@@ -25,13 +44,23 @@ describe("number engine boundaries", () => {
     expect(N.cmp(Infinity, Number.MAX_VALUE)).toBe(1);
   });
 
-  it("documents that cmp has no unordered result for NaN, so callers guard with isFinite", () => {
-    // The two engines disagree on NaN; neither answer is meaningful.
-    expect(N.cmp(Number.NaN, 0)).toBe(1);
-    expect(N.cmp(0, Number.NaN)).toBe(1);
-    expect(D.cmp(D.from(Number.NaN), D.zero())).toBe(0);
+  it("orders NaN the same way on both engines: equal to itself and above every other value", () => {
+    const pairs = [
+      [N, Number.NaN, [1, -1, 0, Infinity, -Infinity]],
+      [D, D.from(Number.NaN), [D.from(1), D.from(-1), D.zero(), D.from(Infinity), D.from("1e400")]],
+      [D, D.from("NaN"), [D.from(1)]],
+    ] as const;
+    for (const [E, nan, others] of pairs as unknown as Array<[typeof N, number, number[]]>) {
+      for (const other of others) {
+        expect(E.cmp(nan, other)).toBe(1);
+        expect(E.cmp(other, nan)).toBe(-1);
+      }
+      expect(E.cmp(nan, nan)).toBe(0);
+    }
     expect(N.isFinite(Number.NaN)).toBeFalse();
     expect(D.isFinite(D.from(Number.NaN))).toBeFalse();
+    expect(D.cmp(D.from(Infinity), D.from(Infinity))).toBe(0);
+    expect(D.cmp(D.from(2), D.from(1))).toBe(1);
   });
 
   it("treats values within epsilon as equal, including around zero", () => {

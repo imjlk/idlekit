@@ -10,18 +10,38 @@ export type BreakInfinityEngineOptions = Readonly<{
   epsilon?: DecimalSource;
 }>;
 
+/** Plain decimal text with an optional sign, fraction and exponent, or a non-finite spelling `toString` writes. */
+const NUMERIC_TEXT = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?Infinity|NaN)$/;
+
+/** break_infinity also reads a fractional exponent (`1e400.5` is 10^400.5), which `Number` cannot. */
+const DECIMAL_TEXT = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+(?:\.\d+)?)?|[+-]?Infinity|NaN)$/;
+
 /**
- * `Number("")` and `Number(" ")` are 0 and `Number("abc")` is NaN, so a blank or corrupt
- * string would load as a real balance. Reject both; the literal `"NaN"` is still accepted
- * because `toString(NaN)` writes it.
+ * Both engines reject the same corrupt text. `Number("")` is 0, `Number("0x10")` is 16, and
+ * `new Decimal("0x10")` or `new Decimal("1abc")` silently load a different balance, so blank,
+ * radix-prefixed, separated or otherwise corrupt text is rejected before either parser sees it.
+ * The literals `"NaN"` and `"Infinity"` are still accepted because `toString` writes them.
  */
-function parseNumberText(input: string): number {
+function numericText(input: string, grammar: RegExp = NUMERIC_TEXT): string {
   const text = input.trim();
-  const value = Number(text);
-  if (text === "" || (Number.isNaN(value) && text !== "NaN")) {
+  if (!grammar.test(text)) {
     throw new TypeError(`Invalid number string: ${JSON.stringify(input)}`);
   }
-  return value;
+  return text;
+}
+
+function parseNumberText(input: string): number {
+  return Number(numericText(input));
+}
+
+/**
+ * Both engines order NaN the same way: equal to itself and above every other value, +Infinity
+ * included (the order Java's `Double.compare` uses). `cmp` stays antisymmetric, and a NaN wallet
+ * keeps flowing to callers that report it as invalid. Guard with `isFinite` before deciding on it.
+ */
+function nanOrder(aIsNaN: boolean, bIsNaN: boolean): -1 | 0 | 1 | undefined {
+  if (aIsNaN) return bIsNaN ? 0 : 1;
+  return bIsNaN ? -1 : undefined;
 }
 
 export function createNumberEngine(opts?: NumberEngineOptions): Engine<number> {
@@ -42,6 +62,8 @@ export function createNumberEngine(opts?: NumberEngineOptions): Engine<number> {
     mulN: (a, b) => a * b,
     divN: (a, b) => a / b,
     cmp(a, b) {
+      const nan = nanOrder(Number.isNaN(a), Number.isNaN(b));
+      if (nan !== undefined) return nan;
       // Equal infinities subtract to NaN, which would otherwise read as "greater".
       if (a === b) return 0;
       const d = a - b;
@@ -60,7 +82,12 @@ export function createNumberEngine(opts?: NumberEngineOptions): Engine<number> {
 }
 
 function toDecimal(input: DecimalSource | Decimal): Decimal {
-  return input instanceof Decimal ? input : new Decimal(input);
+  if (input instanceof Decimal) return input;
+  return new Decimal(typeof input === "string" ? numericText(input, DECIMAL_TEXT) : input);
+}
+
+function decimalIsNaN(value: Decimal): boolean {
+  return Number.isNaN(value.mantissa) || Number.isNaN(value.exponent);
 }
 
 function decimalIsFinite(value: Decimal): boolean {
@@ -98,6 +125,8 @@ export function createBreakInfinityEngine(opts?: BreakInfinityEngineOptions): En
     mulN: (a, b) => a.mul(b),
     divN: (a, b) => a.div(b),
     cmp(a, b) {
+      const nan = nanOrder(decimalIsNaN(a), decimalIsNaN(b));
+      if (nan !== undefined) return nan;
       const d = a.sub(b);
       if (d.abs().lte(epsilon)) return 0;
       return d.lt(0) ? -1 : 1;
