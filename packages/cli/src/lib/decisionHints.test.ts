@@ -151,6 +151,31 @@ describe("decision hints", () => {
     expect(hints.risks[0]).toBe("1 elasticity cell(s) are unavailable (a censored, failed, or zero baseline reading).");
   });
 
+  it("does not recommend a lever from a probe that violates a constraint", () => {
+    const candidate = (id: string, value: string, constraintViolations: string[] = []) =>
+      ({ id, metrics: [{ metricId: "endMoney", status: "observed", value }], constraintViolations });
+    const hints = experimentDecisionHints({
+      candidates: [candidate("baseline", "100"), candidate("oat:a:2", "900", ["cap"]), candidate("oat:b:2", "120")],
+      elasticities: [
+        { dimensionId: "a", candidateId: "oat:a:2", metricId: "endMoney", status: "observed", elasticity: "8", direction: "higher" },
+        { dimensionId: "b", candidateId: "oat:b:2", metricId: "endMoney", status: "observed", elasticity: "0.2", direction: "higher" },
+      ],
+      pareto: { nonDominated: [], uncompared: [] },
+    });
+    expect(hints.adjustments[0]).toStartWith("`endMoney` responds most to `b`: probe `oat:b:2`");
+    expect(hints.bottlenecks).toContain("Candidate `oat:a:2` violates `cap`.");
+
+    const blocked = experimentDecisionHints({
+      candidates: [candidate("baseline", "100"), candidate("oat:a:2", "900", ["cap"])],
+      elasticities: [
+        { dimensionId: "a", candidateId: "oat:a:2", metricId: "endMoney", status: "observed", elasticity: "8", direction: "higher" },
+      ],
+      pareto: { nonDominated: [], uncompared: [] },
+    });
+    expect(blocked.adjustments).toEqual([]);
+    expect(blocked.bottlenecks).toContain("`endMoney` moved only for probes that violate a constraint (`a`); no lever is recommended for it.");
+  });
+
   it("renders a stable section with placeholders", () => {
     const md = renderDecisionHints({ bottlenecks: [], adjustments: ["x"], risks: [] }, { verify: "Verify it." }).join("\n");
     expect(md).toBe([

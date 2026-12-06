@@ -192,4 +192,14 @@ describe("chart data helpers", () => {
     expect(data.schemaVersion).toBe(1);
     expect("progression" in data).toBeFalse();
   });
+
+  it("requires the body that matches the kind", () => {
+    expect(() => createChartData({ kind: "progression", title: "t", source: { command: "simulate" } })).toThrow("progression");
+    expect(() => createChartData({
+      kind: "compare",
+      title: "t",
+      source: { command: "compare" },
+      sensitivity: buildSensitivityChartData([]),
+    })).toThrow("compare");
+  });
 });

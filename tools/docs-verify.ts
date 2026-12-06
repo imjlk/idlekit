@@ -1,4 +1,4 @@
-import { relative, resolve } from "path";
+import { dirname, relative, resolve } from "path";
 import {
   ROOT,
   cliCommand,
@@ -868,17 +868,20 @@ async function verifyChartExamples(): Promise<void> {
   const korean = await developmentExamples("docs/chart-interpretation_ko.md", "simulate|experience|compare|experiment");
   assert(commands.length === 4, "chart guide must provide four runnable examples");
   assert(JSON.stringify(commands) === JSON.stringify(korean), "English and Korean chart commands must match");
-  const chartDir = resolve(ROOT, "tmp", "charts");
-  await removePath(chartDir);
-  await ensureDir(chartDir);
   const kinds: Record<string, string> = { simulate: "progression", experience: "progression", compare: "compare", experiment: "sensitivity" };
   for (const args of commands) {
-    runCli(args);
     const flag = (name: string) => {
       const index = args.indexOf(name);
       assert(index >= 0 && args[index + 1], `chart example ${args[0]} must pass ${name}`);
       return resolve(ROOT, "packages/cli", args[index + 1]!);
     };
+    // The guide writes into tmp/charts, where readers keep their own charts. Clear only this example's outputs.
+    for (const name of ["--out", "--chart-out", "--chart-data-out"]) {
+      const path = flag(name);
+      await removePath(path);
+      await ensureDir(dirname(path));
+    }
+    runCli(args);
     const svg = await readText(flag("--chart-out"));
     assert(svg.startsWith("<svg") && svg.trimEnd().endsWith("</svg>"), `chart example ${args[0]} must write an SVG document`);
     const data = asRecord(JSON.parse(await readText(flag("--chart-data-out"))) as JSONValue);

@@ -198,11 +198,13 @@ export function chartDataJson(data: ChartDataV1): string {
 /** Other output flags a chart path must not share, so a chart never overwrites the result or an artifact. */
 const OTHER_OUTPUT_FLAGS = ["out", "artifact-out", "state-out"] as const;
 
-/** Write the requested chart artifacts. Each path is checked against the other outputs and the command's inputs first. */
-export async function writeChartArtifacts(
-  flags: ChartFlags & Readonly<Partial<Record<(typeof OTHER_OUTPUT_FLAGS)[number], string>>>,
-  data: ChartDataV1,
-): Promise<Readonly<{ svg?: string; data?: string }>> {
+type ChartTargetFlags = ChartFlags & Readonly<Partial<Record<(typeof OTHER_OUTPUT_FLAGS)[number], string>>>;
+
+/**
+ * Check the chart paths against each other, the other outputs, and the command's inputs. Commands that write
+ * another file before the chart (such as `--state-out`) call this first, so a rejected chart path writes nothing.
+ */
+export async function checkChartTargets(flags: ChartTargetFlags): Promise<Readonly<{ svgPath?: string; dataPath?: string }>> {
   const svgPath = flags["chart-out"] ? resolve(process.cwd(), flags["chart-out"]) : undefined;
   const dataPath = flags["chart-data-out"] ? resolve(process.cwd(), flags["chart-data-out"]) : undefined;
   // Same file includes a symlink, a hard link, or a symlinked parent directory, not only equal text.
@@ -218,6 +220,15 @@ export async function writeChartArtifacts(
     }
   }
   for (const path of [svgPath, dataPath]) if (path) await assertOutputNotInput(path);
+  return { ...(svgPath ? { svgPath } : {}), ...(dataPath ? { dataPath } : {}) };
+}
+
+/** Write the requested chart artifacts. Each path is checked against the other outputs and the command's inputs first. */
+export async function writeChartArtifacts(
+  flags: ChartTargetFlags,
+  data: ChartDataV1,
+): Promise<Readonly<{ svg?: string; data?: string }>> {
+  const { svgPath, dataPath } = await checkChartTargets(flags);
   if (svgPath) await writeTextFile(svgPath, renderChartSvg(data));
   if (dataPath) await writeTextFile(dataPath, chartDataJson(data));
   return { ...(svgPath ? { svg: svgPath } : {}), ...(dataPath ? { data: dataPath } : {}) };

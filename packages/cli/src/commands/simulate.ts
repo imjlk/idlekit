@@ -31,6 +31,7 @@ import { readJsonFile, writeTextFile } from "../runtime/bun";
 import {
   chartMaxPoints,
   chartOptions,
+  checkChartTargets,
   chartTrace,
   createChartData,
   progressionChart,
@@ -154,6 +155,8 @@ export default defineCommand({
         "Usage: idk simulate <scenario> [--duration <sec>] [--step <sec>] [--offline-seconds <sec>] [--resume <state.json>]",
       );
     }
+    // --state-out is written before the chart, so a bad chart path must fail before that checkpoint changes.
+    if (maxPoints !== undefined) await checkChartTargets(flags);
 
     const input = await readScenarioFile(scenarioPath);
     const loaded = await loadRegistriesFromFlags(flags);

@@ -117,6 +117,26 @@ describe("chart outputs and decision hints", () => {
     expect(await readText(svg)).toBe("keep");
   });
 
+  it("checks chart paths before writing --state-out", async () => {
+    const state = resolve(dir, "checkpoint.state.json");
+    await writeText(state, "keep");
+    const clash = runCliFailure(["simulate", BASELINE, "--duration", "10", "--state-out", state, "--chart-out", state]);
+    expect(`${clash.stderr}${clash.stdout}`).toContain("--state-out");
+    expect(await readText(state)).toBe("keep");
+  });
+
+  it("experience chart spans offline gaps up to the session end", async () => {
+    const data = resolve(dir, "offline.chart.json");
+    const experience = runCliJson([
+      "experience", BASELINE, "--days", "2", "--session-pattern", "offline-heavy", "--format", "json", "--chart-data-out", data,
+    ]);
+    const chart = await readJson<{ progression: { series: { id: string; points: { t: number }[] }[] } }>(data);
+    const times = chart.progression.series.find((series) => series.id === "money")!.points.map((point) => point.t);
+    expect(times.at(-1)).toBe(experience.end.t);
+    // The second day's block starts where the first offline gap ends.
+    expect(times).toContain(86_400);
+  });
+
   it("bounds the chart trace of an until-only run", async () => {
     const scenario = JSON.parse(await readText(BASELINE));
     scenario.clock = { stepSec: 1, untilExpr: "t >= 20000" };

@@ -2,7 +2,7 @@
 
 Korean version: [chart-interpretation_ko.md](./chart-interpretation_ko.md)
 
-idlekit draws charts without a GUI. The CLI writes a self-contained SVG file and, if you ask, the chart data as versioned JSON. Markdown reports add a `## Decision hints` section computed from the same measurements. Neither changes the command's stdout, `--out` file, replay artifact, or run hashes.
+idlekit draws charts without a GUI. The CLI writes a self-contained SVG file and, if you ask, the chart data as versioned JSON. The chart files do not change the command's stdout, `--out` file, replay artifact, or run hashes. Markdown reports (`--format md`) separately gain a `## Decision hints` section computed from the same measurements; that section is part of the Markdown on stdout or in `--out`, with or without a chart flag.
 
 ## Flags
 
@@ -14,7 +14,7 @@ idlekit draws charts without a GUI. The CLI writes a self-contained SVG file and
 
 The two paths must differ from each other and from `--out`, `--artifact-out`, and `--state-out`, and must not name a file the command reads. A bad `--chart-max-points` is a `CLI_USAGE` error. Replay commands recorded in `--artifact-out` leave the chart flags out, so `replay verify` reruns the same result without writing charts. The flags work with `--format json` and `--format md` alike.
 
-Run from `packages/cli`:
+Run from the repository root. `--cwd packages/cli` resolves the `../../` paths from that package:
 
 ```bash
 bun run --cwd packages/cli dev -- simulate ../../examples/tutorials/01-cafe-baseline.json --duration 7200 --seed 7 --format json --out ../../tmp/charts/simulate.json --chart-out ../../tmp/charts/simulate.svg --chart-data-out ../../tmp/charts/simulate.chart.json

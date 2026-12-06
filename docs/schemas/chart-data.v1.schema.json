@@ -469,7 +469,7 @@
             "number",
             "null"
           ],
-          "description": "(B - A) / |A| in percent, when both parse as finite numbers."
+          "description": "(B - A) / |A| in percent, when both parse as finite numbers. Equal sides give 0, including 0 to 0. Null when A is zero and B is not, or when a nonzero side underflows the double range."
         },
         "log10Delta": {
           "type": [

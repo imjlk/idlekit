@@ -140,4 +140,33 @@ describe("chart SVG rendering", () => {
   it("rejects chart data with a missing body", () => {
     expect(() => renderChartSvg(createChartData({ kind: "compare", title: "x", source: { command: "compare" } }))).toThrow();
   });
+
+  it("gives each chart its own title and description ids, derived from its content", () => {
+    const ids = (svg: string) => svg.match(/aria-labelledby="([^"]+)"/)![1]!.split(" ");
+    const all = fixtures();
+    const progressionIds = ids(renderChartSvg(all.progression!));
+    const compareIds = ids(renderChartSvg(all.compare!));
+    expect(progressionIds).toHaveLength(2);
+    expect(progressionIds[0]).not.toBe(progressionIds[1]);
+    expect(compareIds.some((id) => progressionIds.includes(id))).toBeFalse();
+    expect(ids(renderChartSvg(fixtures().progression!))).toEqual(progressionIds);
+    for (const id of progressionIds) {
+      expect(id).toMatch(/^[A-Za-z][\w-]*$/);
+      expect(renderChartSvg(all.progression!)).toContain(` id="${id}"`);
+    }
+  });
+
+  it("draws one shared series for both compare sides when their primary series differ", () => {
+    const side = (primarySeries: "money" | "netWorth") => ({ ...progression(1), primarySeries });
+    const render = (a: "money" | "netWorth", b: "money" | "netWorth") =>
+      renderChartSvg(createChartData({
+        kind: "compare",
+        title: "Compare: mixed",
+        source: { command: "compare" },
+        compare: { labels: { a: "a", b: "b" }, kpis: [], progression: { a: side(a), b: side(b) } },
+      }));
+    expect(render("netWorth", "money")).toBe(render("money", "money"));
+    expect(render("netWorth", "money")).toContain("Economy run money");
+    expect(render("netWorth", "netWorth")).toContain("Economy run net worth");
+  });
 });

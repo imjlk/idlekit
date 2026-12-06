@@ -342,8 +342,18 @@ export function experimentDecisionHints(input: ExperimentHintInput): DecisionHin
       .filter((row) => row.metricId === metricId && row.status === "observed" && row.elasticity !== null)
       .map((row) => ({ row, e: Number(row.elasticity) }))
       .filter((entry) => Number.isFinite(entry.e));
-    const strongest = [...observed].sort((a, b) => Math.abs(b.e) - Math.abs(a.e) || (a.row.candidateId < b.row.candidateId ? -1 : a.row.candidateId > b.row.candidateId ? 1 : 0))[0];
-    if (!strongest) continue;
+    // A probe that breaks a constraint is reported under Bottlenecks, never recommended as the lever.
+    const violates = (candidateId: string) =>
+      (input.candidates.find((candidate) => candidate.id === candidateId)?.constraintViolations.length ?? 0) > 0;
+    const admissible = observed.filter((entry) => !violates(entry.row.candidateId));
+    const strongest = [...admissible].sort((a, b) => Math.abs(b.e) - Math.abs(a.e) || (a.row.candidateId < b.row.candidateId ? -1 : a.row.candidateId > b.row.candidateId ? 1 : 0))[0];
+    if (!strongest) {
+      const blocked = [...new Set(observed.filter((entry) => entry.e !== 0).map((entry) => `\`${entry.row.dimensionId}\``))];
+      if (blocked.length > 0) {
+        bottlenecks.push(`\`${metricId}\` moved only for probes that violate a constraint (${blocked.join(", ")}); no lever is recommended for it.`);
+      }
+      continue;
+    }
     const base = valueOf("baseline", metricId);
     const probe = valueOf(strongest.row.candidateId, metricId);
     const change = relativeChange(base?.value, probe?.value);

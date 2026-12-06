@@ -2,7 +2,7 @@
 
 영문 원문: [chart-interpretation.md](./chart-interpretation.md)
 
-idlekit은 GUI 없이 차트를 그린다. CLI는 독립 SVG 파일을 쓰고, 요청하면 차트 데이터를 버전이 붙은 JSON으로도 쓴다. Markdown 리포트에는 같은 측정값으로 계산한 `## Decision hints` 섹션이 붙는다. 둘 다 명령의 stdout, `--out` 파일, replay artifact, 실행 해시를 바꾸지 않는다.
+idlekit은 GUI 없이 차트를 그린다. CLI는 독립 SVG 파일을 쓰고, 요청하면 차트 데이터를 버전이 붙은 JSON으로도 쓴다. 차트 파일은 명령의 stdout, `--out` 파일, replay artifact, 실행 해시를 바꾸지 않는다. 이와 별개로 Markdown 리포트(`--format md`)에는 같은 측정값으로 계산한 `## Decision hints` 섹션이 붙는다. 이 섹션은 차트 플래그와 관계없이 stdout이나 `--out`에 쓰는 Markdown의 일부다.
 
 ## 플래그
 
@@ -14,7 +14,7 @@ idlekit은 GUI 없이 차트를 그린다. CLI는 독립 SVG 파일을 쓰고, �
 
 두 경로는 서로, 그리고 `--out`, `--artifact-out`, `--state-out`과 달라야 하며, 명령이 읽는 파일을 가리키면 안 된다. 잘못된 `--chart-max-points`는 `CLI_USAGE` 오류다. `--artifact-out`에 기록되는 replay 명령에는 차트 플래그가 빠지므로 `replay verify`는 차트를 쓰지 않고 같은 결과를 다시 낸다. 플래그는 `--format json`, `--format md` 어느 쪽과도 함께 쓸 수 있다.
 
-`packages/cli`에서 실행한다:
+저장소 루트에서 실행한다. `--cwd packages/cli`가 `../../` 경로를 그 패키지 기준으로 풀어 준다:
 
 ```bash
 bun run --cwd packages/cli dev -- simulate ../../examples/tutorials/01-cafe-baseline.json --duration 7200 --seed 7 --format json --out ../../tmp/charts/simulate.json --chart-out ../../tmp/charts/simulate.svg --chart-data-out ../../tmp/charts/simulate.chart.json

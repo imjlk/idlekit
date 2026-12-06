@@ -69,7 +69,10 @@ export type CompareKpiRow = Readonly<{
   b: string | null;
   preference: "higher" | "lower" | "n/a";
   better: "a" | "b" | "tie" | "undetermined";
-  /** (B - A) / |A| in percent. `null` when either side is missing, non-finite, or A is zero. */
+  /**
+   * (B - A) / |A| in percent. Equal sides give 0, including 0 → 0. `null` when either side is missing,
+   * non-finite, or underflows to 0, or when A is zero and B is not.
+   */
   relativeChangePct: number | null;
   /** log10(B) - log10(A) for amounts too large for a ratio. `null` unless both sides are positive. */
   log10Delta: number | null;
@@ -350,7 +353,7 @@ export function buildCompareKpiRows(results: readonly Readonly<Record<string, un
     const nb = b === null ? Number.NaN : Number(b);
     // A nonzero decimal that converts to 0 underflowed; leave the percentage to the log-delta fallback.
     const underflow = (text: string | null, n: number) => text !== null && n === 0 && decimalLog10(text) !== null;
-    const relative = !underflow(a, na) && !underflow(b, nb) && Number.isFinite(na) && Number.isFinite(nb) && Number.isFinite(nb)
+    const relative = !underflow(a, na) && !underflow(b, nb) && Number.isFinite(na) && Number.isFinite(nb)
       ? na === nb ? 0 : na !== 0 ? ((nb - na) / Math.abs(na)) * 100 : null
       : null;
     // log10 of a magnitude drops the sign, so the delta is defined only when both sides are positive.
@@ -414,6 +417,8 @@ export function createChartData(args: Readonly<{
   compare?: CompareChartData;
   sensitivity?: SensitivityChartData;
 }>): ChartDataV1 {
+  // The schema requires the body named by `kind`, and the renderer reads only that body.
+  if (!args[args.kind]) throw new Error(`chart data of kind "${args.kind}" needs a ${args.kind} body`);
   return {
     contract: CHART_DATA_CONTRACT,
     schemaVersion: 1,
