@@ -297,7 +297,7 @@ export type RetentionDriftFinding = Readonly<{
   interval95: Readonly<{ min: number; max: number }>;
   /** The assumption lies outside the cohort's Wilson 95% interval. Informational: it is not corrected for multiplicity. */
   assumptionOutsideInterval: boolean;
-  /** Two-sided score-test p-value for "observed retention equals the assumption" (the test the Wilson interval inverts). */
+  /** Exact two-sided binomial p-value for "observed retention equals the assumption" (installs assumed independent). */
   pValue: number;
   /** Holm step-down level this day was tested at: family alpha / (comparisons - rank + 1). */
   adjustedAlpha: number;
@@ -334,20 +334,40 @@ export type BatchRetentionDrift = Readonly<{
   reports: readonly RetentionDriftReport[];
 }>;
 
-/** Two-sided score-test p-value for H0: rate = assumption. */
-function scoreTestPValue(activeUsers: number, users: number, assumption: number): number {
-  const rate = activeUsers / users;
-  if (assumption <= 0 || assumption >= 1) return rate === assumption ? 1 : 0;
-  const z = (rate - assumption) / Math.sqrt(assumption * (1 - assumption) / users);
-  return Math.min(1, erfc(Math.abs(z) / Math.SQRT2));
+/**
+ * Exact two-sided binomial p-value for H0: rate = assumption: the probability of every
+ * count no more likely than the observed one (the minimum-likelihood rule of R's binom.test).
+ * Exact p-values keep Holm's family-wise bound valid for cohorts of any size, where a
+ * normal approximation would overstate the evidence from a handful of installs.
+ */
+function exactBinomialPValue(successes: number, trials: number, assumption: number): number {
+  if (assumption <= 0) return successes === 0 ? 1 : 0;
+  if (assumption >= 1) return successes === trials ? 1 : 0;
+  // log P(X = k) by the recurrence P(k + 1) / P(k) = (n - k) / (k + 1) * p / (1 - p).
+  const step = Math.log(assumption) - Math.log1p(-assumption);
+  const logAt = (k: number, previous: number) => previous + Math.log((trials - k) / (k + 1)) + step;
+  const atZero = trials * Math.log1p(-assumption);
+  let log = atZero;
+  for (let k = 0; k < successes; k++) log = logAt(k, log);
+  // Counts within a relative 1e-7 of the observed likelihood count as equally likely.
+  const limit = log + Math.log1p(1e-7);
+  let total = 0;
+  log = atZero;
+  for (let k = 0; k <= trials; k++) {
+    if (log <= limit) total += Math.exp(log);
+    if (k < trials) log = logAt(k, log);
+  }
+  return Math.min(1, total);
 }
 
 /**
  * Compare observed anchors with explicit assumptions for several cohorts as one family.
- * Each compared cohort day gets a score-test p-value; Holm's step-down procedure over
- * every cohort day keeps the chance of any false alert at `alpha` when all assumptions
- * hold. A day drifts when the absolute difference reaches the threshold and, by default,
- * the assumption is rejected after that correction (so noise alone does not alert).
+ * Each compared cohort day gets an exact binomial p-value; Holm's step-down procedure over
+ * every cohort day keeps the chance of any significant finding at most `alpha` when all
+ * assumptions hold and installs are independent. A day drifts when the absolute difference
+ * reaches the threshold and, by default, the assumption is rejected after that correction
+ * (so noise alone does not alert). Without that requirement the threshold alone decides
+ * and there is no error-rate bound.
  */
 export function detectBatchRetentionDrift(
   cohorts: readonly Readonly<{ observation: CohortObservation; assumptions: RetentionAssumptions }>[],
@@ -370,7 +390,7 @@ export function detectBatchRetentionDrift(
       rows.push({
         cohort, day: row.day, assumption: row.assumption!, observed: row.observed!, difference: row.differencePercentagePoints!,
         interval, outside: row.assumption! < interval.min || row.assumption! > interval.max,
-        pValue: scoreTestPValue(point.activeUsers!, point.users, row.assumption!), adjustedAlpha: alpha, significant: false,
+        pValue: exactBinomialPValue(point.activeUsers!, point.users, row.assumption!), adjustedAlpha: alpha, significant: false,
       });
     }
     return rows;

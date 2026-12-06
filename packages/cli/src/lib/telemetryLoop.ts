@@ -98,7 +98,10 @@ export function renderDriftMarkdown(output: DriftOutput): string {
     }
   }
   if (output.notes.length) lines.push("", ...output.notes.map(note => `- ${note}`));
-  lines.push("", "Drift compares explicit scenario assumptions with fully observed exact-day retention. Holm's correction keeps the chance of any false alert in this report at alpha when every assumption holds. It does not explain the cause; review the release, acquisition mix and export completeness before patching.");
+  const errorRate = output.requireIntervalExclusion
+    ? "Exact binomial p-values with Holm's correction keep the chance of any false alert in this report at most alpha when every assumption holds and installs are independent."
+    : "Alerts use only the difference threshold, so there is no false-alert bound; noise in a small cohort can alert.";
+  lines.push("", `Drift compares explicit scenario assumptions with fully observed exact-day retention. ${errorRate} It does not explain the cause; review the release, acquisition mix and export completeness before patching.`);
   return lines.join("\n");
 }
 

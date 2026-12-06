@@ -101,6 +101,10 @@ describe("idk telemetry", () => {
       const md = runCli(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--format", "md"]).stdout;
       expect(md).toContain("family-wise alpha 0.05 (Holm over 6 cohort days)");
       expect(md).toContain("| Holm alpha |");
+      expect(md).toContain("Holm's correction keep the chance of any false alert");
+      const loose = runCli(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--no-require-interval", "--threshold-pp", "0", "--format", "md"]).stdout;
+      expect(loose).not.toContain("Holm's correction keep the chance of any false alert");
+      expect(loose).toContain("no false-alert bound");
       const missing = runCli(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--variant", "absent"], { check: false });
       expect(missing.exitCode).not.toBe(0);
       expect(missing.stderr).toContain("No cohort has variant absent");

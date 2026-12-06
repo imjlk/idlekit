@@ -214,17 +214,19 @@ positives; plan the test with `experiment` instead of searching the table.
 
 `drift` compares each cohort with the scenario's explicit assumptions. A day drifts
 when the absolute difference is at least `--threshold-pp` (default 5 percentage
-points) **and** the assumption is rejected by a score test (the test the Wilson
-interval inverts) after a Holm correction over every checked cohort and day. The
-correction keeps the chance of any false alert in one report at `--alpha` (default
-0.05) when every assumption holds; testing three cohorts on two days at 5% each
-would instead alert on roughly a quarter of runs. Each finding reports its
+points) **and** the assumption is rejected by an exact two-sided binomial test after
+a Holm correction over every checked cohort and day. Exact p-values hold for cohorts
+of any size, so the correction keeps the chance of any false alert in one report at
+most `--alpha` (default 0.05) when every assumption holds and installs are
+independent; testing three cohorts on two days at 5% each would instead alert on
+roughly a quarter of runs. Each finding reports its
 `pValue`, the Holm level it was tested at (`adjustedAlpha`, from `alpha / comparisons`
 for the smallest p-value) and `significant`; the report carries `alpha`,
 `comparisons` and `correction: "holm"`. `assumptionOutsideInterval` still describes
 the uncorrected Wilson 95% interval for reference. In the example, week 41's D1
 (-8 pp, p ≈ 0.005) drifts, while its D7 (-5 pp, p ≈ 0.02) is not significant
-among six cohort days. `--no-require-interval` drops the significance rule.
+among six cohort days. `--no-require-interval` drops the significance rule; the
+threshold alone then decides and there is no false-alert bound.
 
 One run compares every selected cohort with one scenario. When a batch holds
 experiment groups, check each group against its own scenario with `--variant <id>`,

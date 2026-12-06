@@ -364,7 +364,7 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
 
   const appendOffline = (endOffset: number, nextActiveBlock: SessionOffsetBlock | null) => {
     if (stopReason !== "horizon" || !(wallOffset < endOffset)) return;
-    // Every gap carries the schedule day on which it starts, like an active block.
+    // Every gap carries the wall day on which it starts, as an active segment does.
     const day = Math.floor(wallOffset / 86400);
     const requested = endOffset - wallOffset;
     const wallStart = startT + wallOffset;
@@ -499,7 +499,8 @@ export function simulateSessionPattern<N, U extends string, Vars>(args: {
     wallOffset = scheduledStart + wallDuration;
     segments.push({
       kind: "active",
-      day: block.day,
+      // The wall day on which the visit starts; a block offset past midnight belongs to a later day.
+      day: Math.floor(scheduledStart / 86400),
       startT: activeRun.start.t,
       endT: activeRun.end.t,
       durationSec: simulated,

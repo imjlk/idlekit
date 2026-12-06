@@ -206,6 +206,20 @@ test("batch drift applies a Holm family-wise correction over cohorts and days", 
   expect(() => detectBatchRetentionDrift(cohorts, { alpha: 1 })).toThrow("alpha");
 });
 
+test("drift p-values come from an exact binomial test, so tiny cohorts cannot alert on noise", () => {
+  // One install that returned on D1 against a 10% assumption: an exact two-sided p of 0.1, not z = 3.
+  const one = detectRetentionDrift(observeCohort(cohortRows(1, { 1: 1 }), 1), { d1: 0.1 });
+  expect(one.findings[0]!.pValue).toBeCloseTo(0.1, 12);
+  expect(one.findings[0]).toMatchObject({ significant: false, drift: false });
+  // Exact two-sided (minimum-likelihood) p-values, computed independently with rational arithmetic.
+  const week = detectRetentionDrift(observeCohort(cohortRows(300, { 1: 96, 7: 39 }), 7), { d1: 0.4, d7: 0.18 });
+  expect(week.findings[0]!.pValue).toBeCloseTo(0.004624326603203097, 12);
+  expect(week.findings[1]!.pValue).toBeCloseTo(0.023941758918467414, 12);
+  expect(detectRetentionDrift(observeCohort(cohortRows(10, { 1: 10 }), 1), { d1: 1 }).findings[0]!.pValue).toBe(1);
+  expect(detectRetentionDrift(observeCohort(cohortRows(10, { 1: 0 }), 1), { d1: 0 }).findings[0]!.pValue).toBe(1);
+  expect(detectRetentionDrift(observeCohort(cohortRows(10, { 1: 1 }), 1), { d1: 0 }).findings[0]!.pValue).toBe(0);
+});
+
 test("batch drift keeps the family-wise false-positive rate near alpha for cohorts that match the assumptions", () => {
   const random = mulberry(20261206);
   const assumptions = { d1: 0.4, d7: 0.18 };
