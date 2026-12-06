@@ -67,12 +67,12 @@ the workflow creates the PR separately. Its `auto` command can fall through to
 publishing, so neither job uses it. The preparation job has no npm credentials
 or OIDC permission.
 
-CI's `changesets` job runs that same pinned action (action 0.22.1, sampo-core 0.20.1)
+CI's `changesets` job runs that same pinned action (action 0.23.1, sampo-core 0.22.0)
 as `release` with `dry-run: true` on every pull request and push. Sampo parses every
 pending changeset before the dry-run stop, so a changeset that the prepare job would
 reject, such as a `minor (Added)` bump without `changesets.tags` in `.sampo/config.toml`,
-fails the PR check. The publish job installs the `sampo@0.24.1`
-CLI, which is built on the same sampo-core 0.20.1, for the `release:plan` step of
+fails the PR check. The publish job installs the `sampo@0.26.0`
+CLI, which is built on the same sampo-core 0.22.0, for the `release:plan` step of
 `publish:gate`. Use that CLI version for a local `bun run release:plan` so both paths
 validate changesets with the same rules. `tools/ci-workflow.test.ts` fails when the
 CLI pin and the action's core drift apart.

@@ -19,7 +19,9 @@ permissions:
 
 # The Linux jobs run in parallel. The ttsc cache key follows fixtures/toolchain/pins.json, which pins
 # every package that builds a ttsc plugin, so release merges that only bump workspace versions in
-# bun.lock reuse it. Only the typecheck job saves it; the other jobs restore it.
+# bun.lock reuse it. The key carries runner.os, so each OS has one writer: typecheck saves the Linux
+# entry and the other Linux jobs restore it; windows-cli and macos-cli save their own entries, which
+# skip the cold typia plugin build in their CLI bundle step.
 jobs:
   # Runs the same pinned Sampo action and core as the Release prepare job, so a changeset that
   # prepare would reject fails here first.
@@ -35,10 +37,10 @@ jobs:
       - name: Install pinned cargo-binstall
         uses: ./.github/actions/cargo-binstall
         with:
-          sampo-github-action: "0.22.1"
+          sampo-github-action: "0.23.1"
 
       - name: Validate changesets with the release Sampo
-        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
+        uses: bruits/sampo/crates/sampo-github-action@398deb5d896322a8aff40cbf2af6bd4fe17c243e # action 0.23.1, core 0.22.0
         with:
           command: release
           dry-run: "true"
@@ -281,6 +283,8 @@ jobs:
     runs-on: windows-latest
     # Recent runs took 14-24 minutes; leave headroom for slow Windows runners.
     timeout-minutes: 45
+    env:
+      TTSC_GO_CACHE_DIR: ${{ github.workspace }}/node_modules/.cache/ttsc/go-build
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -297,6 +301,16 @@ jobs:
 
       - name: Install
         run: bun install --frozen-lockfile
+
+      - name: Cache ttsc plugins
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            node_modules/.cache/ttsc/plugins
+            node_modules/.cache/ttsc/go-build
+          key: ${{ runner.os }}-${{ runner.arch }}-ttsc-${{ hashFiles('fixtures/toolchain/pins.json') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ttsc-
 
       - name: Windows toolchain
         run: |
@@ -367,6 +381,8 @@ jobs:
   macos-cli:
     runs-on: macos-latest
     timeout-minutes: 40
+    env:
+      TTSC_GO_CACHE_DIR: ${{ github.workspace }}/node_modules/.cache/ttsc/go-build
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -383,6 +399,16 @@ jobs:
 
       - name: Install
         run: bun install --frozen-lockfile
+
+      - name: Cache ttsc plugins
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            node_modules/.cache/ttsc/plugins
+            node_modules/.cache/ttsc/go-build
+          key: ${{ runner.os }}-${{ runner.arch }}-ttsc-${{ hashFiles('fixtures/toolchain/pins.json') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ttsc-
 
       - name: macOS toolchain
         run: |

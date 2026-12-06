@@ -67,12 +67,12 @@ jobs:
         if: steps.changesets.outputs.pending == 'true'
         uses: ./.github/actions/cargo-binstall
         with:
-          sampo-github-action: "0.22.1"
+          sampo-github-action: "0.23.1"
 
       # release is nonpublishing; auto can publish. CI's changesets job dry-runs this same action.
       - name: Prepare versions and changelogs
         if: steps.changesets.outputs.pending == 'true'
-        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
+        uses: bruits/sampo/crates/sampo-github-action@398deb5d896322a8aff40cbf2af6bd4fe17c243e # action 0.23.1, core 0.22.0
         with:
           command: release
         env:
@@ -208,14 +208,14 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
-      # sampo 0.24.1 is built on sampo-core 0.20.1, the core in the pinned Sampo action.
+      # sampo 0.26.0 is built on sampo-core 0.22.0, the core in the pinned Sampo action.
       - name: Install pinned publish tools
-        run: npm install -g npm@12.2.0 sampo@0.24.1
+        run: npm install -g npm@12.2.0 sampo@0.26.0
 
       - name: Install pinned cargo-binstall
         uses: ./.github/actions/cargo-binstall
         with:
-          sampo-github-action: "0.22.1"
+          sampo-github-action: "0.23.1"
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -266,7 +266,7 @@ jobs:
         run: bun tools/package-manifest.ts hold
 
       - name: Publish merged versions
-        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
+        uses: bruits/sampo/crates/sampo-github-action@398deb5d896322a8aff40cbf2af6bd4fe17c243e # action 0.23.1, core 0.22.0
         with:
           command: publish
           create-github-release: "true"
