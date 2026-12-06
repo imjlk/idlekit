@@ -10,11 +10,15 @@ export type BreakInfinityEngineOptions = Readonly<{
   epsilon?: DecimalSource;
 }>;
 
-/** Plain decimal text with an optional sign, fraction and exponent, or a non-finite spelling `toString` writes. */
-const NUMERIC_TEXT = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?Infinity|NaN)$/;
+/**
+ * Plain decimal text with an optional sign, fraction and exponent, or a non-finite spelling `toString`
+ * writes. The point is mandatory inside the optional fraction group, so a long digit run that fails
+ * to match is rejected in linear time instead of trying every split between two digit quantifiers.
+ */
+const NUMERIC_TEXT = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[+-]?Infinity|NaN)$/;
 
 /** break_infinity also reads a fractional exponent (`1e400.5` is 10^400.5), which `Number` cannot. */
-const DECIMAL_TEXT = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+(?:\.\d+)?)?|[+-]?Infinity|NaN)$/;
+const DECIMAL_TEXT = /^(?:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+(?:\.\d+)?)?|[+-]?Infinity|NaN)$/;
 
 /**
  * Both engines reject the same corrupt text. `Number("")` is 0, `Number("0x10")` is 16, and

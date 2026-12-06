@@ -16,6 +16,13 @@ describe("number engine boundaries", () => {
       expect(() => N.from(text)).toThrow(/Invalid number string/);
       expect(() => D.from(text)).toThrow(/Invalid number string/);
     }
+    // A long digit run with a bad tail is rejected in linear time, not by trying every digit split.
+    const started = performance.now();
+    for (const text of [`${"1".repeat(50_000)}x`, `${"0".repeat(50_000)}x`, `1.${"0".repeat(50_000)}x`]) {
+      expect(() => N.from(text)).toThrow(/Invalid number string/);
+      expect(() => D.from(text)).toThrow(/Invalid number string/);
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
     // A fractional exponent is break_infinity notation; the Number engine has no reading for it.
     expect(() => N.from("1e5.5")).toThrow(/Invalid number string/);
     expect(D.absLog10(D.from("1e400.5"))).toBeCloseTo(400.5, 9);

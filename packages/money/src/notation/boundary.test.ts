@@ -57,6 +57,24 @@ describe("formatMoney boundaries", () => {
     }
   });
 
+  it("keeps the Number engine's own value when a scaled mantissa reads shorter but names another value", () => {
+    // 999.4999999999999 / 100 is 9.995, which would round up; the value itself is below the tie.
+    expect(formatMoney(N, { unit, amount: 999.4999999999999 }, plain)).toBe("999");
+    expect(formatMoney(N, { unit, amount: -999.4999999999999 }, plain)).toBe("-999");
+    // Scaling a subnormal by 10^-322 is inexact; the shortest text of the value is kept.
+    expect(formatMoney(N, { unit, amount: 2.47e-322 }, plain)).toBe("2.47e-322");
+    expect(formatMoney(N, { unit, amount: 2.47e-322 }, { ...plain, significantDigits: 2 })).toBe("2.5e-322");
+  });
+
+  it("trims a long zero run from engine text in linear time", () => {
+    // A custom engine may print any text; trailing zeros are trimmed without a backtracking regex.
+    const padded: Engine<number> = { ...N, toString: (a) => (a === 1 ? `1.${"0".repeat(200_000)}` : N.toString(a)) };
+    const started = performance.now();
+    expect(formatMoney(padded, { unit, amount: 1 }, plain)).toBe("1");
+    expect(formatMoney(N, { unit, amount: 9.999999999999998 }, { ...plain, significantDigits: 15 })).toBe("10");
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("keeps plain digits when significantDigits is smaller than the integer part", () => {
     expect(formatMoney(N, { unit, amount: 123 }, { ...plain, significantDigits: 1 })).toBe("100");
     expect(formatMoney(N, { unit, amount: 150 }, { ...plain, significantDigits: 2 })).toBe("150");

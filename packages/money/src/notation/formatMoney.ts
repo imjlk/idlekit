@@ -43,6 +43,13 @@ type DecimalParts = Readonly<{ digits: string; exp: number }>;
 
 const DECIMAL_TEXT = /^[+-]?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/;
 
+/** Drop trailing `char`s with a loop: `/0+$/` backtracks polynomially on long runs of zeros. */
+function trimEnd(text: string, char: string): string {
+  let end = text.length;
+  while (end > 0 && text.charAt(end - 1) === char) end -= 1;
+  return text.slice(0, end);
+}
+
 /** Read plain or exponent decimal text. Zero, non-decimal text, and an unsafe exponent give `undefined`. */
 function decimalParts(text: string): DecimalParts | undefined {
   const match = DECIMAL_TEXT.exec(text.trim());
@@ -53,37 +60,56 @@ function decimalParts(text: string): DecimalParts | undefined {
   if (lead < 0) return undefined;
   const exp = whole.length - 1 - lead + Number(match[3] ?? "0");
   if (!Number.isSafeInteger(exp)) return undefined;
-  return { digits: all.slice(lead).replace(/0+$/, ""), exp };
+  return { digits: trimEnd(all.slice(lead), "0"), exp };
+}
+
+function partsText(parts: DecimalParts, negative: boolean): string {
+  const fraction = parts.digits.length > 1 ? `.${parts.digits.slice(1)}` : "";
+  return `${negative ? "-" : ""}${parts.digits.charAt(0)}${fraction}e${parts.exp}`;
+}
+
+function mantissaOf<N>(E: Engine<N>, amount: N, exponent: number): number {
+  return E.toNumber(E.divN(amount, E.from(`1e${exponent}`)));
+}
+
+/** True when the engine reads `parts` back as `amount`: same text and same normalized mantissa. */
+function readsBack<N>(E: Engine<N>, amount: N, parts: DecimalParts, exponent: number, mantissa: number): boolean {
+  try {
+    const value = E.from(partsText(parts, mantissa < 0));
+    return E.toString(value) === E.toString(amount) && mantissaOf(E, value, exponent) === mantissa;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * The amount's magnitude as decimal digits. Two readings are taken: the engine's own text, and the
- * normalized mantissa `amount / 10^floor(absLog10)`. The Number engine's text is the shortest
- * round-trip decimal. break_infinity prints `999500` as `999499.9999999999` but holds the mantissa
- * `9.995`, so its mantissa reading is shorter. The shorter reading wins, which makes both engines
- * round the same decimal instead of whichever binary neighbour their arithmetic produced.
+ * The amount's magnitude as decimal digits. The engine's own text is the default reading; on the
+ * Number engine it is the shortest round-trip decimal. break_infinity prints `999500` as
+ * `999499.9999999999` but holds the mantissa `9.995`, so the normalized mantissa
+ * `amount / 10^floor(absLog10)` is read too. It wins only when it is shorter and the engine reads it
+ * back as the same value. Division can drop digits (`999.4999999999999 / 100` is `9.995` on Number),
+ * and such a reading names a different value. Both engines then round the same decimal instead of
+ * whichever binary neighbour their arithmetic produced.
  */
 function amountParts<N>(E: Engine<N>, amount: N, absLog10: number): DecimalParts | undefined {
   const fromText = decimalParts(E.toString(amount));
   const exponent = Math.floor(absLog10);
-  let fromMantissa: DecimalParts | undefined;
-  if (Number.isSafeInteger(exponent)) {
-    const mantissa = E.toNumber(E.divN(amount, E.from(`1e${exponent}`)));
-    const parts = Number.isFinite(mantissa) ? decimalParts(String(mantissa)) : undefined;
-    if (parts && Number.isSafeInteger(parts.exp + exponent)) {
-      fromMantissa = { digits: parts.digits, exp: parts.exp + exponent };
-    }
-  }
-  if (!fromText || !fromMantissa) return fromText ?? fromMantissa;
-  return fromMantissa.digits.length < fromText.digits.length ? fromMantissa : fromText;
+  if (!Number.isSafeInteger(exponent)) return fromText;
+  const mantissa = mantissaOf(E, amount, exponent);
+  const read = Number.isFinite(mantissa) ? decimalParts(String(mantissa)) : undefined;
+  if (!read || !Number.isSafeInteger(read.exp + exponent)) return fromText;
+  const fromMantissa: DecimalParts = { digits: read.digits, exp: read.exp + exponent };
+  if (!fromText) return fromMantissa;
+  if (fromMantissa.digits.length >= fromText.digits.length) return fromText;
+  return readsBack(E, amount, fromMantissa, exponent, mantissa) ? fromMantissa : fromText;
 }
 
 /** Round to `digits` significant digits, half away from zero. A carry such as `9.995 -> 10.0` raises `exp`. */
 function roundParts(parts: DecimalParts, digits: number): DecimalParts {
   if (parts.digits.length <= digits) return parts;
   const head = parts.digits.slice(0, digits);
-  if (parts.digits.charAt(digits) < "5") return { digits: head.replace(/0+$/, ""), exp: parts.exp };
-  const kept = head.replace(/9+$/, "");
+  if (parts.digits.charAt(digits) < "5") return { digits: trimEnd(head, "0"), exp: parts.exp };
+  const kept = trimEnd(head, "9");
   if (kept === "") return { digits: "1", exp: parts.exp + 1 };
   const last = Number(kept.charAt(kept.length - 1)) + 1;
   return { digits: `${kept.slice(0, -1)}${last}`, exp: parts.exp };
