@@ -8,6 +8,7 @@ import {
   validateScenarioV1,
   type CompiledScenario,
   type DesignParameterV1,
+  type Engine,
   type ModelRegistry,
   type ScenarioV1,
   type SessionPatternId,
@@ -193,15 +194,17 @@ export type DesignEvaluatorContext = Readonly<{
   modelRegistry: ModelRegistry;
   strategyRegistry: StrategyRegistry;
   seed: number;
+  /** Numeric engine every candidate compiles with (`--engine`). Default Number. */
+  engine?: Engine<unknown>;
 }>;
 
-function compileCandidate(ctx: DesignEvaluatorContext, scenario: ScenarioV1): CompiledScenario<number, string, any> {
+function compileCandidate(ctx: DesignEvaluatorContext, scenario: ScenarioV1): CompiledScenario<unknown, string, any> {
   const valid = validateScenarioV1(scenario, ctx.modelRegistry, ctx.strategyRegistry);
   if (!valid.ok || !valid.scenario) {
     throw new Error(`candidate scenario is invalid: ${valid.issues.map((issue) => issue.message).join("; ")}`);
   }
-  return compileScenario<number, string, any>({
-    E: createNumberEngine(),
+  return compileScenario<unknown, string, any>({
+    E: ctx.engine ?? (createNumberEngine() as Engine<unknown>),
     scenario: valid.scenario,
     registry: ctx.modelRegistry,
     strategyRegistry: ctx.strategyRegistry,

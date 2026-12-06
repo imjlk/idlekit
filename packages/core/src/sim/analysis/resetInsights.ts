@@ -57,7 +57,9 @@ function num(value: string | null | undefined): number | null {
  */
 export function noResetBaselineNetWorth<N, U extends string, Vars>(scenario: CompiledScenario<N, U, Vars>, horizonSec: number): N {
   const model = withoutResetActions(scenario.model, undefined);
-  const run = runScenario({ ...scenario, model, run: { ...scenario.run, durationSec: horizonSec, trace: undefined } });
+  // The reset-policy candidates drop the scenario's own stop conditions; the reference run reaches the same horizon.
+  const { maxSteps: _maxSteps, until: _until, trace: _trace, ...runRest } = scenario.run;
+  const run = runScenario({ ...scenario, model, run: { ...runRest, durationSec: horizonSec } });
   assertHorizonReached(run, "noResetBaselineNetWorth");
   return (model.netWorth?.(scenario.ctx, run.end) ?? run.end.wallet.money).amount;
 }

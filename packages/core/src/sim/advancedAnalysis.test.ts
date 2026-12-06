@@ -258,3 +258,130 @@ describe("reset cycle analysis", () => {
     expect(layers[1]!.artifact.candidates).toHaveLength(1);
   });
 });
+
+/** P(B = k) for B ~ Binomial(n, q), summed over [from, to]. */
+function binomialMass(n: number, q: number, from: number, to: number): number {
+  let logPmf = n * Math.log1p(-q);
+  let sum = 0;
+  for (let k = 0; k <= n; k += 1) {
+    if (k >= from && k <= to) sum += Math.exp(logPmf);
+    logPmf += Math.log(n - k) - Math.log(k + 1) + Math.log(q) - Math.log1p(-q);
+  }
+  return sum;
+}
+
+describe("analysis correctness follow-ups", () => {
+  it("centers Sobol first-order estimates so a constant offset does not change the indices", () => {
+    const unit = [
+      { id: "x1", min: 0, max: 1 },
+      { id: "x2", min: 0, max: 1 },
+    ];
+    // Var(x1) = 1/12 and Var(2 x2) = 4/12: S1 = ST = 0.2 and 0.8, whatever the offset.
+    for (const offset of [0, 1e6]) {
+      const result = sobolIndices({ parameters: unit, evaluate: (v) => offset + v.x1! + 2 * v.x2!, seed: 42, maxRuns: 4 * 4096, bootstrap: 0 });
+      const byId = Object.fromEntries(result.parameters.map((row) => [row.id, row]));
+      expect(byId.x1!.firstOrder.value!).toBeCloseTo(0.2, 1);
+      expect(byId.x2!.firstOrder.value!).toBeCloseTo(0.8, 1);
+      expect(byId.x1!.totalOrder.value!).toBeCloseTo(0.2, 1);
+      expect(byId.x2!.totalOrder.value!).toBeCloseTo(0.8, 1);
+    }
+    const params = [
+      { id: "x1", min: -Math.PI, max: Math.PI },
+      { id: "x2", min: -Math.PI, max: Math.PI },
+      { id: "x3", min: -Math.PI, max: Math.PI },
+    ];
+    const shifted = sobolIndices({
+      parameters: params,
+      evaluate: (v) => 1e6 + Math.sin(v.x1!) + 7 * Math.sin(v.x2!) ** 2 + 0.1 * v.x3! ** 4 * Math.sin(v.x1!),
+      seed: 42,
+      maxRuns: 5 * 8192,
+      bootstrap: 50,
+    });
+    const byId = Object.fromEntries(shifted.parameters.map((row) => [row.id, row]));
+    expect(byId.x1!.firstOrder.value!).toBeCloseTo(0.314, 1);
+    expect(byId.x2!.firstOrder.value!).toBeCloseTo(0.442, 1);
+    expect(Math.abs(byId.x3!.firstOrder.value!)).toBeLessThan(0.05);
+    expect(byId.x1!.firstOrder.interval!.upper - byId.x1!.firstOrder.interval!.lower).toBeLessThan(0.2);
+  });
+
+  it("picks the exact equal-tailed order statistics for a quantile interval", () => {
+    const values = Array.from({ length: 20 }, (_, i) => i + 1);
+    // Bin(20, 0.5): P(B <= 5) = 0.0207 and P(B >= 15) = 0.0207, so ranks 6 and 15 hold 95% with nothing to spare.
+    expect(summarizeSamples(values, { quantiles: [0.5] }).quantiles[0]!.interval).toEqual({ lower: 6, upper: 15 });
+    for (const [n, q] of [[30, 0.5], [100, 0.9], [200, 0.1], [1000, 0.5]] as const) {
+      const sorted = Array.from({ length: n }, (_, i) => i + 1);
+      const interval = summarizeSamples(sorted, { quantiles: [q] }).quantiles[0]!.interval!;
+      const lower = interval.lower;
+      const upper = interval.upper;
+      // [X(l), X(u)] covers the q-quantile when l <= B <= u - 1.
+      expect(binomialMass(n, q, lower, upper - 1)).toBeGreaterThanOrEqual(0.95);
+      expect(binomialMass(n, q, 0, lower - 1)).toBeLessThanOrEqual(0.025);
+      expect(binomialMass(n, q, 0, lower)).toBeGreaterThan(0.025);
+      expect(binomialMass(n, q, upper, n)).toBeLessThanOrEqual(0.025);
+      expect(binomialMass(n, q, upper - 1, n)).toBeGreaterThan(0.025);
+    }
+  });
+
+  it("matches the expected stochastic factor to the simulated long-run mean", () => {
+    // Two events that share the first half of every window: x4 half the time, x1 otherwise.
+    const overlap = parseStochasticSpec({
+      events: [
+        { id: "a", windowSec: 10, chance: 1, durationSec: 5, incomeMultiplier: 2 },
+        { id: "b", windowSec: 10, chance: 1, durationSec: 5, incomeMultiplier: 2 },
+      ],
+    });
+    expect(expectedStochasticIncomeFactor(overlap, 1)).toBeCloseTo(2.5, 12);
+    expect(countStochasticOutcomes(overlap, 1, { dt: 1, ticks: 1000 }).meanFactor).toBeCloseTo(2.5, 12);
+    // A 60 s step reads a 30 s event in a 300 s window on one tick in five, not one tenth of the time.
+    const coarse = parseStochasticSpec({ events: [{ id: "rush", windowSec: 300, chance: 1, durationSec: 30, incomeMultiplier: 3 }] });
+    expect(countStochasticOutcomes(coarse, 1, { dt: 60, ticks: 500 }).meanFactor).toBeCloseTo(1.4, 12);
+    expect(expectedStochasticIncomeFactor(coarse, 60)).toBeCloseTo(1.4, 12);
+    // A random mix: the draw-averaged mean converges to the expectation.
+    const mixed = parseStochasticSpec({
+      crit: { chance: 0.1, multiplier: 5 },
+      drops: [{ id: "chest", ratePerSec: 0.02, rewardIncomeSec: 60 }],
+      events: [
+        { id: "frenzy", windowSec: 300, chance: 0.5, durationSec: 30, incomeMultiplier: 7 },
+        { id: "rush", windowSec: 120, chance: 0.4, durationSec: 40, incomeMultiplier: 2 },
+      ],
+    });
+    let sum = 0;
+    const seeds = 40;
+    for (let seed = 1; seed <= seeds; seed += 1) sum += countStochasticOutcomes(mixed, seed, { dt: 1, ticks: 36_000 }).meanFactor;
+    const expected = expectedStochasticIncomeFactor(mixed, 1);
+    expect(Math.abs(sum / seeds / expected - 1)).toBeLessThan(0.02);
+  });
+
+  it("refuses a grid that cannot vary every parameter instead of pinning the last ones", () => {
+    const parameters = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, min: 0, max: 1 }));
+    const sum = (v: Readonly<Record<string, number>>) => Object.values(v).reduce((a, b) => a + b, 0);
+    expect(() => searchParameters({ parameters, evaluate: sum, method: "grid", seed: 0, maxRuns: 100 })).toThrow(DesignSpaceRejected);
+    expect(() => searchParameters({ parameters, evaluate: sum, method: "grid", seed: 0, maxRuns: 100 })).toThrow(/256/);
+    const full = searchParameters({ parameters, evaluate: sum, method: "grid", seed: 0, maxRuns: 256 });
+    expect(full.runs).toBe(256);
+    expect(full.gridLevels).toBe(2);
+  });
+
+  it("prestige-cycle counts a pending reset only when the reset could be applied", () => {
+    const prestige = tutorial("27-prestige-loop-v1.json");
+    const gated = {
+      ...prestige,
+      model: { ...prestige.model, params: { ...(prestige.model.params as any), prestige: { ...(prestige.model.params as any).prestige, minRunSec: 3600 } } },
+    } as ScenarioV1;
+    const result = analyzePrestigeCycle({
+      scenario: compile(gated),
+      scan: { fromSec: 600, toSec: 1800, stepSec: 600 },
+      horizonSec: 5400,
+      cycles: 3,
+      objective: "pointsPerHour",
+    });
+    for (const row of result.rows) expect(Number(row.pointsPerHour)).toBe(0);
+  });
+
+  it("runs the no-reset baseline to the horizon even when the scenario stops early", () => {
+    const prestige = tutorial("27-prestige-loop-v1.json");
+    const stopping = { ...prestige, clock: { ...prestige.clock, untilExpr: "t >= 100" } } as ScenarioV1;
+    const worth = noResetBaselineNetWorth(compile(stopping), 1200);
+    expect(worth).toBe(noResetBaselineNetWorth(compile(prestige), 1200));
+  });
+});

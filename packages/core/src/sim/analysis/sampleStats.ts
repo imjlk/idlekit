@@ -2,7 +2,7 @@
  * Distribution summaries with confidence intervals for Monte Carlo draws.
  *
  * Quantiles use the same inclusive-floor rule as the experience summary. Their intervals are distribution-free:
- * order statistics picked from the binomial count of draws below the quantile (normal approximation), so they
+ * order statistics picked from the exact binomial count of draws below the quantile, equal-tailed, so they
  * hold for any shape of metric. The mean interval is the normal approximation `mean ± z * sd / sqrt(n)`.
  * An interval that the draws cannot support is null instead of a clamped bound.
  */
@@ -65,15 +65,30 @@ function floorQuantile(sorted: readonly number[], q: number): number {
   return sorted[Math.floor(q * (sorted.length - 1))]!;
 }
 
-/** Order-statistic interval for quantile q. Ranks are 1-based; null when a rank falls outside 1..n. */
+/**
+ * Order-statistic interval for quantile q. Ranks are 1-based; null when a rank falls outside 1..n.
+ *
+ * With B ~ Binomial(n, q) the count of draws below the quantile, [X(l), X(u)] covers it when l <= B <= u - 1.
+ * l is the largest rank with P(B < l) <= alpha / 2 and u the smallest with P(B >= u) <= alpha / 2, read from the
+ * exact binomial tails, so each tail holds at most alpha / 2 and moving either rank inward would break that.
+ */
 export function quantileInterval(sorted: readonly number[], q: number, confidence: number): ConfidenceInterval | null {
   const n = sorted.length;
-  if (n < 2) return null;
-  const z = normalQuantile(0.5 + confidence / 2);
-  const center = n * q;
-  const spread = z * Math.sqrt(n * q * (1 - q));
-  const lowRank = Math.floor(center - spread);
-  const highRank = Math.ceil(center + spread) + 1;
+  if (n < 2 || !(q > 0 && q < 1)) return null;
+  const tail = (1 - confidence) / 2;
+  const logRatio = Math.log(q) - Math.log1p(-q);
+  let logPmf = n * Math.log1p(-q);
+  // below = P(B <= k - 1) before step k.
+  let below = 0;
+  let lowRank = 0;
+  let highRank = n + 1;
+  for (let k = 0; k <= n; k += 1) {
+    if (below <= tail) lowRank = k;
+    // 1 - below is P(B >= k); the first k whose upper tail is within alpha / 2 is u.
+    if (highRank > n && 1 - below <= tail) highRank = k;
+    below += Math.exp(logPmf);
+    logPmf += Math.log(n - k) - Math.log(k + 1) + logRatio;
+  }
   if (lowRank < 1 || highRank > n) return null;
   return { lower: sorted[lowRank - 1]!, upper: sorted[highRank - 1]! };
 }

@@ -20,7 +20,7 @@ The `exponential` and `prestige` models take an optional `stochastic` block in t
 - `drops`: a Poisson drop. A tick of `dt` seconds fires with `1 - exp(-ratePerSec * dt)` and grants `rewardIncomeSec` seconds of the tick's base income.
 - `events`: each window of `windowSec` rolls once. A running event multiplies income for its first `durationSec` seconds.
 
-Each draw is a hash of the run seed, the stream id, and the tick (or window) index. No state is carried, so a planner preview, a resumed run, and a fresh run that reach the same tick see the same luck. Changing the seed, as Monte Carlo draws do, changes the luck. While a `stochastic` block is active the model reports no `analytic` hints, so the exact ETA falls back to simulation. `expectedStochasticIncomeFactor(spec, dt)` in core gives the long-run mean factor as a design check.
+Each draw is a hash of the run seed, the stream id, and the tick (or window) index. No state is carried, so a planner preview, a resumed run, and a fresh run that reach the same tick see the same luck. Changing the seed, as Monte Carlo draws do, changes the luck. While a `stochastic` block is active the model reports no `analytic` hints, so the exact ETA falls back to simulation. `expectedStochasticIncomeFactor(spec, dt)` in core gives the long-run mean factor on the runner's tick grid as a design check. Events that share part of their windows are averaged together, and a tick counts as inside an event when it starts there, so a coarse `dt` reads a short event on whole ticks. A schedule whose period exceeds one million ticks is averaged over that many ticks, an approximation.
 
 [`30-lucky-forge-v1.json`](../examples/tutorials/30-lucky-forge-v1.json) is a worked example with 16 Monte Carlo draws.
 
@@ -54,8 +54,9 @@ bun run --cwd packages/cli dev -- sensitivity ../../examples/tutorials/26-expone
 ```
 
 - `--method morris` (default): elementary-effects screening with `levels` (default 4) and `floor(maxRuns / (k + 1))` trajectories. It reports `mu`, `muStar`, and `sigma` per parameter, in unit coordinates so parameters with different ranges compare.
-- `--method sobol`: Saltelli first-order `S1` and Jansen total-order `ST` with `N = floor(maxRuns / (k + 2))` base rows and bootstrap percentile intervals (`--bootstrap`, default 200).
+- `--method sobol`: Saltelli first-order `S1` and Jansen total-order `ST` with `N = floor(maxRuns / (k + 2))` base rows and bootstrap percentile intervals (`--bootstrap`, default 200). The first-order product is centered on the output mean, so an objective with a large constant baseline reads the same indices as without it.
 - Default budgets are `10 (k + 1)` for Morris and `64 (k + 2)` for Sobol. `--seed` fixes the design points.
+- `--engine` picks the numeric engine every candidate compiles with (default `number`; `breakInfinity` is explicit), as in `simulate`. `_meta.effectiveEngine` records it. `idk optimize` and `idk reset-policy` take the same flag.
 - Indices are computed for the score and for each objective from the same cached runs, so a per-objective ranking costs no extra simulation.
 - Hints name the top parameter, parameters that can be frozen, and strong interactions. `idk experiment` stays the one-at-a-time sweep around one point.
 
@@ -66,9 +67,9 @@ bun run --cwd packages/cli dev -- optimize ../../examples/tutorials/26-exponenti
   --spec ../../examples/design-study/forge-study.json --method ga --max-runs 60 --seed 1 --format md
 ```
 
-- `--method grid | random | ga` (default `ga`). Grid uses `floor(maxRuns^(1/k))` levels per parameter. GA uses tournament selection, BLX-0.5 crossover, gaussian mutation, and one elite, with `--population`.
+- `--method grid | random | ga` (default `ga`). Grid uses `floor(maxRuns^(1/k))` levels per parameter and needs `maxRuns >= 2^k`, so every parameter reaches both ends of its range; a smaller budget is refused instead of leaving the last parameters at their minimum. GA uses tournament selection, BLX-0.5 crossover, gaussian mutation, and one elite, with `--population`.
 - Budget: `--max-runs` (default 60, at most 10000) and `--time-limit` in seconds. The output records `stoppedBy` (`max-runs`, `time-limit`, or `exhausted`), the seed, and the runs used. A run stopped by the time limit is not reproducible across machines. A run stopped by `max-runs` is.
-- Output: the baseline evaluation of the unpatched scenario, the best values, the improvement, the top `--top` candidates, and the convergence trace. A best value on the edge of its range gets a hint to widen the range.
+- Output: the baseline evaluation of the unpatched scenario (a parameter the scenario omits reads its model default), the best values, the improvement, the top `--top` candidates, and the convergence trace. A best value on the edge of its range gets a hint to widen the range.
 - `--write-best <path>` writes the input scenario with the best values patched in. It refuses to overwrite the scenario or the spec.
 
 ## Reset policy: `idk reset-policy`
@@ -83,6 +84,8 @@ This wraps `analyzeResetPolicies` (see [Reset policy analysis](./reset-cycle-ana
 - per interval: reward per hour, reward per cycle, recovery, stability, and `roiVsNoReset`, the horizon net worth against a run that never resets (`--skip-baseline` skips that run)
 - `optimalIntervalSec` and a `timingWindow` of intervals within `--plateau` (default 5%) of the best reward rate
 - hints for a narrow window, an unstable winner, and a reset that does not pay back
+
+The no-reset baseline drops the scenario's own `untilExpr` and step budget, as the candidates do, so it reaches the same horizon.
 
 `roiVsNoReset` is `null` when the horizon ends on a committed reset, because that net worth belongs to a fresh cycle and would read as -100%. Pick a horizon that leaves a tail after the last reset.
 
