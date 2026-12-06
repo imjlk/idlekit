@@ -19,6 +19,7 @@ describe("genre presets", () => {
     for (const preset of GENRE_PRESETS) expect(GENRE_PRESET_INFO[preset].id).toBe(preset);
   });
 
+  // Five CLI runs per preset; crafting took 67s on the Windows runner against the 90s default.
   for (const preset of GENRE_PRESETS) {
     it(`${preset}: init → validate → simulate → experience → evaluate`, async () => {
       const path = resolve(dir, `${preset}.json`);
@@ -42,7 +43,7 @@ describe("genre presets", () => {
       const evaluated = runCliJson(["evaluate", path, "--days", "1", "--draws", draws, "--horizons", "30m,2h", "--format", "json"]);
       expect(evaluated.ok).toBe(true);
       expect(evaluated.ltv).toBeDefined();
-    });
+    }, 180000);
   }
 
   it("rejects --wizard and a non-intro track with a genre preset", () => {
