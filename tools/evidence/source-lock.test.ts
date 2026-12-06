@@ -47,6 +47,25 @@ test("allows copying a protected source into an unlocked output", () => {
   expect(readFileSync(f.source, "utf8")).toBe(original);
 });
 
+// Linux rejects any single argv or environment string over MAX_ARG_STRLEN (128 KiB) with E2BIG.
+test("keeps the lock environment value small when the locked list is long", () => {
+  const root = mkdtempSync(prefix);
+  roots.push(root);
+  const source = join(root, "source.ts");
+  writeFileSync(source, original);
+  const padding = Array.from({ length: 2000 }, (_, i) => join(root, `${"x".repeat(80)}-${i}.ts`));
+  const lock = installSourceLock(root, [...padding, source]);
+  expect(lock.env.length).toBeLessThan(4096);
+  const result = Bun.spawnSync([
+    process.execPath, "--preload", lock.preload, "-e",
+    'require("fs").writeFileSync(process.argv[1], "tampered");',
+    source,
+  ], { cwd: root, env: { ...process.env, IDLEKIT_EVIDENCE_LOCK: lock.env }, stdout: "pipe", stderr: "pipe" });
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr.toString()).toContain("evidence source is read-only");
+  expect(readFileSync(source, "utf8")).toBe(original);
+});
+
 const mutations = [
   ["write", 'fs.writeFileSync(source, "tampered");'],
   ["append", 'fs.appendFileSync(source, "tampered");'],

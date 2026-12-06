@@ -1,10 +1,13 @@
 import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
 
+// IDLEKIT_EVIDENCE_LOCK names a file with one locked path per line. The list itself
+// would not fit in one environment string on Linux, which caps each at 128 KiB (E2BIG).
 const GUARD = [
   'import fs from "fs";',
   "const locked = new Set();",
-  'for (const line of (process.env.IDLEKIT_EVIDENCE_LOCK ?? "").split("\\n")) {',
+  'const lockList = process.env.IDLEKIT_EVIDENCE_LOCK ? fs.readFileSync(process.env.IDLEKIT_EVIDENCE_LOCK, "utf8") : "";',
+  'for (const line of lockList.split("\\n")) {',
   "  if (line.length === 0) continue;",
   "  try {",
   "    locked.add(fs.realpathSync(line));",
@@ -69,8 +72,10 @@ export function installSourceLock(
   files: readonly string[],
 ): { preload: string; env: string } {
   const preload = join(directory, "source-lock.mjs");
+  const list = join(directory, "source-lock.list");
   writeFileSync(preload, GUARD);
-  return { preload, env: files.join("\n") };
+  writeFileSync(list, files.map((file) => `${file}\n`).join(""));
+  return { preload, env: list };
 }
 
 export function sourceDigests(files: readonly string[]): Map<string, string> {
@@ -123,12 +128,12 @@ const LINUX_SEAL = [
   "#!/bin/bash",
   "set -euo pipefail",
   "seal() {",
-  "  while IFS= read -r file; do",
+  '  while IFS= read -r file || [ -n "$file" ]; do',
   '    [ -n "$file" ] || continue',
   '    target=$(readlink -f -- "$file")',
   '    mount --bind -- "$target" "$target"',
   '    mount -o remount,bind,ro -- "$target"',
-  '  done <<< "${IDLEKIT_EVIDENCE_LOCK:-}"',
+  '  done < "${IDLEKIT_EVIDENCE_LOCK:-/dev/null}"',
   "}",
   'if [ "${IDLEKIT_EVIDENCE_SEALED:-}" = "1" ]; then',
   "  seal",

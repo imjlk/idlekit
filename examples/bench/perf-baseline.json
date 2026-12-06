@@ -376,6 +376,131 @@
           }
         }
       }
+    },
+    {
+      "scenario": "examples/bench/representative.json",
+      "budget": {
+        "contract": "idlekit.performance-budget",
+        "schemaVersion": 1,
+        "corpus": "representative",
+        "scenario": "examples/bench/representative.json",
+        "scenarioHash": "9937ce005fae4050e8f5a72ef58bfb3cbe01a1921b89ed6c4a1f54b81471b626",
+        "config": {
+          "engineId": "number",
+          "seed": 1069430523,
+          "modelId": "linear",
+          "modelVersion": 1,
+          "stepSec": 1,
+          "trace": "off",
+          "observer": "on",
+          "worker": "none",
+          "planner": "off"
+        },
+        "configHash": "c9183205763462ded39bfbd3f49f4ce5a217adef589c48822e77f9900397907c",
+        "host": {
+          "bun": "1.4.5",
+          "cpu": "unsupported",
+          "os": "linux",
+          "arch": "x64"
+        },
+        "iterations": 7,
+        "warmup": 2,
+        "workloadCount": 30,
+        "phases": [
+          {
+            "phase": "prepare-cold",
+            "label": "cold",
+            "durationMs": 6693.674271
+          },
+          {
+            "phase": "prepare-warm",
+            "label": "warm",
+            "durationMs": 6123.431675000001
+          },
+          {
+            "phase": "runtime",
+            "label": "runtime",
+            "durationMs": 99.76887800000077
+          },
+          {
+            "phase": "runtime",
+            "label": "runtime",
+            "durationMs": 97.0997040000002
+          },
+          {
+            "phase": "runtime",
+            "label": "runtime",
+            "durationMs": 107.00468699999874
+          },
+          {
+            "phase": "runtime",
+            "label": "runtime",
+            "durationMs": 98.93214499999885
+          },
+          {
+            "phase": "runtime",
+            "label": "runtime",
+            "durationMs": 95.24425599999995
+          },
+          {
+            "phase": "runtime",
+            "label": "runtime",
+            "durationMs": 100.33789999999863
+          },
+          {
+            "phase": "runtime",
+            "label": "runtime",
+            "durationMs": 96.91197600000123
+          }
+        ],
+        "metrics": {
+          "totalTimeMedianMs": {
+            "status": "measured",
+            "value": 98.93214499999885
+          },
+          "totalTimeP95Ms": {
+            "status": "measured",
+            "value": 107.00468699999874
+          },
+          "stepsPerSec": {
+            "status": "measured",
+            "value": 303.23814367918885
+          },
+          "plannerExpandedNodes": {
+            "status": "absent"
+          },
+          "plannerNodesPerSec": {
+            "status": "absent"
+          },
+          "drawsPerSec": {
+            "status": "absent"
+          },
+          "rssDeltaBytes": {
+            "status": "absent"
+          },
+          "heapDeltaBytes": {
+            "status": "absent"
+          },
+          "peakRssBytes": {
+            "status": "measured",
+            "value": 73777152
+          },
+          "observationRetainedSamples": {
+            "status": "absent"
+          },
+          "allocPerStep": {
+            "status": "unsupported"
+          }
+        },
+        "worker": {
+          "startupMs": {
+            "status": "absent"
+          },
+          "serializationMs": {
+            "status": "absent"
+          }
+        }
+      }
     }
   ]
 }
