@@ -1,4 +1,5 @@
-import { decodeEngineParameter, ENGINE_PARAMS_EXTENDED_FORMAT, type EngineParameter, type EngineParamsV1 } from "./engineParams";
+import { createNumberEngine, parseMoney } from "@idlekit/core";
+import { decodeEngineParameter, type EngineParameter, type EngineParamsV1 } from "./engineParams";
 
 export const ENGINE_TARGETS = ["generic", "godot", "unity"] as const;
 export type EngineTarget = (typeof ENGINE_TARGETS)[number];
@@ -23,10 +24,26 @@ export function supportedFileFormats(target: EngineTarget): readonly EngineFileF
   return SUPPORTED[target];
 }
 
-/** A finite float64 view of an amount string, or `undefined` when the value does not fit. */
+const FLOAT_ENGINE = createNumberEngine();
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * A finite float64 view of an amount, or `undefined` when the value does not fit or is not an amount.
+ * Strings are read the way the scenario compiler reads them: decimal, scientific, or a two-letter alpha
+ * suffix such as `1.5aa`. Hexadecimal, `Infinity`, and locale separators are not amounts.
+ */
 function toFloat(value: string | number | boolean): number | undefined {
   if (typeof value === "boolean") return undefined;
-  const n = typeof value === "number" ? value : Number(value);
+  let n: number;
+  if (typeof value === "number") n = value;
+  else if (DECIMAL.test(value.trim())) n = Number(value);
+  else {
+    try {
+      n = parseMoney(FLOAT_ENGINE, value, { unit: { code: "_" }, suffix: { kind: "alphaInfinite", minLen: 2 } }).amount;
+    } catch {
+      return undefined;
+    }
+  }
   return Number.isFinite(n) ? n : undefined;
 }
 
@@ -162,7 +179,8 @@ export function emitUnityJson(doc: EngineParamsV1): string {
     initialWalletText: doc.initial.wallet,
     ...(doc.initial.walletBucket !== undefined ? { initialWalletBucketText: doc.initial.walletBucket } : {}),
     ...(doc.initial.maxMoneyEver !== undefined ? { initialMaxMoneyEverText: doc.initial.maxMoneyEver } : {}),
-    ...(doc.format === ENGINE_PARAMS_EXTENDED_FORMAT ? { initialVarsJson: JSON.stringify(doc.initial.vars) } : {}),
+    // JsonUtility cannot read a free-form object, so the initial vars always travel as JSON text.
+    initialVarsJson: JSON.stringify(doc.initial.vars),
     prestigeMultiplier: toFloat(doc.initial.prestige.multiplier) ?? 1,
     ...(doc.parameterKeyFormat ? { parameterKeyFormat: doc.parameterKeyFormat } : {}),
     parameters: doc.parameters.map((param) => ({
@@ -171,7 +189,8 @@ export function emitUnityJson(doc: EngineParamsV1): string {
       role: param.role ?? "other",
       ...(param.encoding ? { encoding: param.encoding } : {}),
       text: String(param.value),
-      value: toFloat(param.value) ?? (param.value === true ? 1 : 0),
+      // String parameters (identifiers, JSON payloads) have no numeric value.
+      value: param.type === "string" ? 0 : toFloat(param.value) ?? (param.value === true ? 1 : 0),
     })),
     curves: doc.curves.map((curve) => ({
       id: curve.id,

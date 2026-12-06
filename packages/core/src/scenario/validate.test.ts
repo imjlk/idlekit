@@ -345,3 +345,36 @@ describe("validateScenarioV1 strategy registry", () => {
     expect(strategy.params.marker).toBe("bad");
   });
 });
+
+describe("validateScenarioV1 initial money notation", () => {
+  const withInitial = (initial: Record<string, unknown>): ScenarioV1 => ({
+    ...baseScenario(),
+    initial: { wallet: { unit: "COIN", amount: "0" }, ...initial } as ScenarioV1["initial"],
+  });
+
+  it("accepts the decimal, scientific and alpha suffix notation simulate reads", () => {
+    const out = validateScenarioV1(withInitial({
+      wallet: { unit: "COIN", amount: "1.5aa", bucket: "2e3" },
+      maxMoneyEver: "1e400",
+      prestige: { points: "3zz", multiplier: "-0.5" },
+    }));
+    expect(out.issues).toEqual([]);
+  });
+
+  it("rejects amounts that simulate would reject, such as the single-letter suffix 1K", () => {
+    const out = validateScenarioV1(withInitial({
+      wallet: { unit: "COIN", amount: "1K", bucket: "0x10" },
+      maxMoneyEver: "1,000",
+      prestige: { points: "Infinity", multiplier: "2 COIN" },
+    }));
+    expect(out.ok).toBeFalse();
+    expect(out.issues.map((issue) => issue.path)).toEqual([
+      "initial.wallet.amount",
+      "initial.wallet.bucket",
+      "initial.maxMoneyEver",
+      "initial.prestige.points",
+      "initial.prestige.multiplier",
+    ]);
+    expect(out.issues[0]?.message).toContain("Unknown suffix: K");
+  });
+});

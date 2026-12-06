@@ -53,9 +53,16 @@ export type RuntimeVerifyReport = Readonly<{
 
 type NumState = SimState<number, string, Record<string, unknown>>;
 
+const RUNTIME_DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * A RuntimeAmount is a finite number or a decimal or scientific string. `Number()` would also read
+ * `""` and blanks as 0 and `0x1` as 1, so strings are matched against the decimal grammar first.
+ */
 function toRuntimeNumber(value: RuntimeAmount | undefined): number | null {
   if (value === null || value === undefined) return null;
-  const n = typeof value === "number" ? value : Number(value);
+  if (typeof value === "string" && !RUNTIME_DECIMAL.test(value.trim())) return null;
+  const n = typeof value === "number" ? value : Number(value.trim());
   return Number.isFinite(n) ? n : null;
 }
 
