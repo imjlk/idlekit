@@ -198,8 +198,11 @@ export const softCapSchema = z.object({
  */
 export function applySoftCap<N>(E: Engine<N>, raw: N, cap: SoftCapSpec | undefined, startsAt: N | undefined): N {
   if (!cap || startsAt === undefined) return raw;
-  if (E.cmp(raw, startsAt) <= 0) return raw;
+  if (E.cmp(raw, startsAt) < 0) return raw;
+  // `cmp` reads amounts within its absolute epsilon (1e-12 by default) as equal, so order income near a tiny
+  // `startsAt` by the log10 ratio instead. Income is non-negative here.
   const ratioLog10 = E.absLog10(raw) - E.absLog10(startsAt);
+  if (!(ratioLog10 > 0)) return raw;
   if (cap.kind === "log") {
     const strength = cap.strength ?? 1;
     return E.mul(startsAt, 1 + strength * ratioLog10 * Math.LN10);

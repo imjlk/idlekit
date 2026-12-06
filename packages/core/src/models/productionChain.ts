@@ -323,10 +323,12 @@ export function analyzeProductionChain(
   for (const recipe of p.recipes) {
     for (const [side, amounts] of [["input", recipe.inputs], ["output", recipe.outputs]] as const) {
       for (const [key, raw] of Object.entries(amounts)) {
+        const value = Number(raw);
+        const at = `${PRODUCTION_CHAIN_MODEL_ID} ${recipe.id} ${side} ${key} (${raw})`;
         // A non-finite rate turns every marginal value into NaN, and the bottleneck would be an arbitrary recipe.
-        if (!Number.isFinite(Number(raw))) {
-          throw new RangeError(`${PRODUCTION_CHAIN_MODEL_ID} ${recipe.id} ${side} ${key} (${raw}) exceeds the Number range that analyzeProductionChain reads amounts in.`);
-        }
+        if (!Number.isFinite(value)) throw new RangeError(`${at} exceeds the Number range that analyzeProductionChain reads amounts in.`);
+        // A positive amount read as 0 would drop an input's limit. An exact zero consumes nothing by contract.
+        if (value === 0 && isPositiveAmountText(raw)) throw new RangeError(`${at} is positive but analyzeProductionChain reads it as 0 in a Number.`);
       }
     }
   }

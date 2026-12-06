@@ -78,14 +78,17 @@ export function prestigePointsFor<N>(E: Engine<N>, rules: PrestigeRules, measure
   const requirement = positiveAmountOf(E, rules.requirement, PRESTIGE_MODEL_ID, "prestige.requirement");
   if (!E.isFinite(measure) || E.cmp(measure, requirement) < 0) return E.zero();
   const measureLog10 = E.absLog10(measure);
-  // `cmp` reads amounts within its epsilon as equal, so a zero measure can pass a requirement below that epsilon.
   if (measureLog10 === Number.NEGATIVE_INFINITY) return E.zero();
   // Read the ratio from measure / requirement, so its log stays small whatever their magnitude. A Number quotient
   // past the range falls back to the difference of the two logs, whose rounding grows with their magnitude.
   const quotient = E.divN(measure, requirement);
   const quotientLog10 = E.isFinite(quotient) ? E.absLog10(quotient) : Number.NaN;
   const direct = Number.isFinite(quotientLog10);
-  const ratioLog10 = Math.max(0, direct ? quotientLog10 : measureLog10 - E.absLog10(requirement));
+  const signedRatioLog10 = direct ? quotientLog10 : measureLog10 - E.absLog10(requirement);
+  // `cmp` reads amounts within its absolute epsilon (1e-12 by default) as equal, so a measure below a tiny
+  // requirement can pass it. The sign and the ratio order them without that epsilon.
+  if (E.toNumber(quotient) < 0 || signedRatioLog10 < 0) return E.zero();
+  const ratioLog10 = signedRatioLog10;
   const { scale } = rules.formula;
   // At a ratio of 1 both formulas give `scale`.
   if (ratioLog10 === 0) return E.from(Math.floor(scale));

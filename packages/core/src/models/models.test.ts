@@ -676,8 +676,14 @@ describe("review leftovers from #259", () => {
     expect(B.toString(sell.apply(bctx, bstate).wallet.money.amount)).toBe(B.toString(B.from("1e-1000")));
     const rules = prestigeParamsSchema.parse({ prestige: { requirement: "1e-400" } }).prestige;
     expect(B.toString(prestigePointsFor(B, rules, B.from("4e-400")))).toBe("2");
-    // `cmp` reads a zero measure as equal to a requirement below its epsilon; zero still grants nothing.
+    // `cmp` reads amounts within its absolute epsilon as equal; a measure below the requirement still grants nothing.
     expect(B.toString(prestigePointsFor(B, rules, B.zero()))).toBe("0");
+    expect(B.toString(prestigePointsFor(B, rules, B.from("1e-800")))).toBe("0");
+    expect(B.toString(prestigePointsFor(B, rules, B.from("-5e-400")))).toBe("0");
+    // A soft cap below that epsilon still compresses income above it: 1e-400 * (1e-300 / 1e-400)^0.5 = 1e-350.
+    const tinyCap = createExponentialModel<any, "C">({ idleIncome: "0", baseIncome: "1e-300", softCap: { kind: "pow", startsAt: "1e-400", strength: 0.5 } });
+    const tinyState = { ...stateFor({ level: 1 }), prestige: { count: 0, points: B.zero(), multiplier: B.from(1) } } as SimState<any, "C", { level?: number }>;
+    expect(B.absLog10(tinyCap.income(ctxFor(B), tinyState).amount)).toBeCloseTo(-350, 9);
 
     // The Number engine reads them as 0, so it refuses them instead of dividing by zero or trading nothing.
     expect(() => model.actions(ctxFor<number, MV>(E), stateFor<MV>({}))).toThrow(BuiltinModelRangeError);
@@ -764,6 +770,17 @@ describe("review leftovers from #259", () => {
       ],
     };
     expect(() => analyzeProductionChain(chain, { mine: 1, sell: 1 })).toThrow("mine output ore");
+    // A positive input that Number reads as 0 would drop its limit; an exact zero consumes nothing by contract.
+    const underflow: ProductionChainParamsInput = {
+      resources: [{ id: "ore", valueInPrimary: 1 }],
+      recipes: [
+        { id: "mine", outputs: { ore: "1" } },
+        { id: "sell", inputs: { ore: "1e-400" }, outputs: { primary: "1" } },
+      ],
+    };
+    expect(() => analyzeProductionChain(underflow, { sell: 1 })).toThrow("sell input ore");
+    const zero = { ...underflow, recipes: [underflow.recipes[0]!, { ...underflow.recipes[1]!, inputs: { ore: "0.0" } }] };
+    expect(analyzeProductionChain(zero, { sell: 1 }).recipes.find((row) => row.id === "sell")!.batchesPerSec).toBe(1);
   });
 
   it("keeps a representable soft-capped income when the intermediate power overflows", () => {
