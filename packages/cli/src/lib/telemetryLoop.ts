@@ -73,24 +73,32 @@ export type DriftOutput = Readonly<{
   status: "drift" | "within-threshold" | "no-comparable-days";
   thresholdPercentagePoints: number;
   requireIntervalExclusion: boolean;
+  /** Family-wise alpha, Holm-corrected over `comparisons` cohort days. */
+  alpha: number;
+  comparisons: number;
+  correction: "holm";
+  /** Variant filter, or null when every selected cohort was checked. */
+  variant: string | null;
   assumptions: RetentionAssumptions;
   cohorts: readonly (Readonly<{ id: string; variant: string | null; observedThroughDay: number; users: number }> & RetentionDriftReport)[];
+  notes: readonly string[];
 }>;
 
 export function renderDriftMarkdown(output: DriftOutput): string {
   const lines = [
     "# Retention drift", "",
-    `Status: **${output.status}**. Threshold: ${output.thresholdPercentagePoints} percentage points${output.requireIntervalExclusion ? ", and the assumption must lie outside the cohort's Wilson 95% interval" : ""}.`, "",
-    "| Cohort | Day | Assumption | Observed | Difference | Wilson 95% | Outside interval | Drift |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    `Status: **${output.status}**. Threshold: ${output.thresholdPercentagePoints} percentage points${output.requireIntervalExclusion ? `, and the assumption must be rejected at family-wise alpha ${output.alpha} (Holm over ${output.comparisons} cohort days)` : ""}.${output.variant === null ? "" : ` Variant: ${output.variant}.`}`, "",
+    "| Cohort | Day | Assumption | Observed | Difference | Wilson 95% | p-value | Holm alpha | Significant | Drift |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const cohort of output.cohorts) {
-    if (cohort.findings.length === 0) lines.push(`| ${cohort.id} | n/a | n/a | n/a | n/a | n/a | n/a | ${cohort.status} |`);
+    if (cohort.findings.length === 0) lines.push(`| ${cohort.id} | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | ${cohort.status} |`);
     for (const finding of cohort.findings) {
-      lines.push(`| ${cohort.id} | D${finding.day} | ${percent(finding.assumption)} | ${percent(finding.observed)} | ${pp(finding.differencePercentagePoints)} | ${percent(finding.interval95.min)} to ${percent(finding.interval95.max)} | ${finding.assumptionOutsideInterval ? "yes" : "no"} | ${finding.drift ? "**drift**" : "ok"} |`);
+      lines.push(`| ${cohort.id} | D${finding.day} | ${percent(finding.assumption)} | ${percent(finding.observed)} | ${pp(finding.differencePercentagePoints)} | ${percent(finding.interval95.min)} to ${percent(finding.interval95.max)} | ${finding.pValue.toFixed(4)} | ${Number(finding.adjustedAlpha.toPrecision(4))} | ${finding.significant ? "yes" : "no"} | ${finding.drift ? "**drift**" : "ok"} |`);
     }
   }
-  lines.push("", "Drift compares explicit scenario assumptions with fully observed exact-day retention. It does not explain the cause; review the release, acquisition mix and export completeness before patching.");
+  if (output.notes.length) lines.push("", ...output.notes.map(note => `- ${note}`));
+  lines.push("", "Drift compares explicit scenario assumptions with fully observed exact-day retention. Holm's correction keeps the chance of any false alert in this report at alpha when every assumption holds. It does not explain the cause; review the release, acquisition mix and export completeness before patching.");
   return lines.join("\n");
 }
 
@@ -121,7 +129,8 @@ export function runScenarioLtv(args: {
   strategy?: string;
   seed?: number;
 }): LtvRun {
-  const valid = validateScenarioV1(args.scenario, args.registries.modelRegistry, args.registries.strategyRegistry);
+  // An override replaces the authored strategy; prepareResolvedRun still rejects an unknown override.
+  const valid = validateScenarioV1(args.scenario, args.registries.modelRegistry, args.strategy ? undefined : args.registries.strategyRegistry);
   if (!valid.ok || !valid.scenario) throw scenarioInvalidError(valid.issues, args.label);
   const unseeded = prepareResolvedRun({
     scenario: valid.scenario,

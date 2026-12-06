@@ -26,7 +26,14 @@ status=$?
 set -e
 
 case "$status" in
-  0) echo "retention within threshold: $REPORT_DIR/drift-$stamp.md" ;;
+  0)
+    # Exit 0 also covers a scenario without explicit assumptions for the observed days: nothing was checked.
+    if grep -q 'Status: \*\*no-comparable-days\*\*' "$REPORT_DIR/drift-$stamp.md"; then
+      echo "no comparable days: the scenario has no explicit assumption for any observed day: $REPORT_DIR/drift-$stamp.md" >&2
+    else
+      echo "retention within threshold: $REPORT_DIR/drift-$stamp.md"
+    fi
+    ;;
   2)
     echo "retention drift detected: $REPORT_DIR/drift-$stamp.md" >&2
     # Hook point: post the report to your own alerting. Keep player rows out of the alert.

@@ -146,7 +146,7 @@ export contract above on its own. The JSON form is
       "variant": "control",
       "installDate": "2026-10-05",
       "observedThroughDay": 7,
-      "rows": [{ "userId": "p-7f3a", "day": 0 }, { "userId": "p-7f3a", "day": 1, "iapRevenue": 0.99 }]
+      "rows": [{ "userId": "p-7f3a", "day": 0, "iapRevenue": 0 }, { "userId": "p-7f3a", "day": 1, "iapRevenue": 0.99 }]
     }
   ]
 }
@@ -182,8 +182,10 @@ idk calibrate examples/telemetry/cohorts.csv --cohort 2026-w41-control --scenari
 ## The telemetry loop
 
 `idk telemetry` chains observation, comparison, patching and monitoring on batches.
-Every subcommand accepts several batch files, `--input-format auto|csv|json`,
-`--format json|md` and `--out`. JSON carries `_meta` with the telemetry hash.
+`validate`, `compare`, `drift` and `patch` read one or more batch files with
+`--input-format auto|csv|json`, and their JSON `_meta` carries the telemetry hash.
+`experiment` reads `<group>=<scenario.json>` variants instead. All five accept
+`--format json|md` and `--out`.
 
 ```sh
 idk telemetry validate examples/telemetry/cohorts.csv examples/telemetry/cohorts.json --format md
@@ -212,8 +214,27 @@ positives; plan the test with `experiment` instead of searching the table.
 
 `drift` compares each cohort with the scenario's explicit assumptions. A day drifts
 when the absolute difference is at least `--threshold-pp` (default 5 percentage
-points) **and** the assumption lies outside the cohort's Wilson 95% interval, so a
-noisy small cohort does not alert. `--no-require-interval` drops the interval rule.
+points) **and** the assumption is rejected by a score test (the test the Wilson
+interval inverts) after a Holm correction over every checked cohort and day. The
+correction keeps the chance of any false alert in one report at `--alpha` (default
+0.05) when every assumption holds; testing three cohorts on two days at 5% each
+would instead alert on roughly a quarter of runs. Each finding reports its
+`pValue`, the Holm level it was tested at (`adjustedAlpha`, from `alpha / comparisons`
+for the smallest p-value) and `significant`; the report carries `alpha`,
+`comparisons` and `correction: "holm"`. `assumptionOutsideInterval` still describes
+the uncorrected Wilson 95% interval for reference. In the example, week 41's D1
+(-8 pp, p ≈ 0.005) drifts, while its D7 (-5 pp, p ≈ 0.02) is not significant
+among six cohort days. `--no-require-interval` drops the significance rule.
+
+One run compares every selected cohort with one scenario. When a batch holds
+experiment groups, check each group against its own scenario with `--variant <id>`,
+which keeps only cohorts of that variant; the report notes when cohorts of several
+variants were compared with one scenario:
+
+```sh
+idk telemetry drift examples/telemetry/cohorts.csv --variant fast-start --scenario examples/tutorials/12-my-game-compare-b.json --format md
+```
+
 The report status is `drift`, `within-threshold` or `no-comparable-days`. With
 `--fail-on-drift` the command writes the report first and then exits with status
 **2** on drift. Other failures keep the usual CLI exit codes, so a monitor can tell
@@ -259,22 +280,26 @@ and returns:
   An explicit `--mde-pp` is directionless and uses the more conservative of baseline minus/plus
   that effect within [0, 1], regardless of variant assumptions. For alpha 0.05/power 0.8,
   0.8 → 0.7 needs 294 per group, while 0.8 → 0.9 needs 199; explicit 10 pp at baseline 0.8 uses 294;
-- the observation window: with `--daily-installs`, enrollment days (at least one whole
-  week) and the earliest readout day, which waits until every enrolled install is
-  fully observed through the test day;
+- the observation window: with `--daily-installs`, enrollment days (rounded up to
+  whole weeks, so every weekday is enrolled equally often) and the earliest readout
+  day, which waits until every enrolled install is fully observed through the test day;
 - deterministic assignment: `assignExperimentGroup(userId, experimentId, groups)` in
   `@idlekit/core` hashes a pseudonymous id with FNV-1a, so the game and the analysis
   agree on groups without a server.
 
-The example asks for 1,534 installs per group to detect 40% → 45% D1. Export each
-group as its own cohort (with `variant`) and read it with `compare` after the readout
-day. Fix the metric and readout day before launch, and do not stop early on a hint.
+The example asks for 1,534 installs per group to detect 40% → 45% D1; at 400 installs
+a day that is 8 days, so enrollment runs 14. Export each group as its own cohort
+(with `variant`) and read it with `compare --baseline <control cohort> --alpha
+<adjustedAlpha>` after the readout day, so several treatments keep the planned
+per-comparison level.
+The plan's recommendations print that command with the value filled in. Fix the metric and readout day before launch, and do not stop early on a hint.
 
 ## Monitoring
 
 [`monitor.sh`](../examples/telemetry/monitor.sh) validates an export and runs `drift`
 with `--fail-on-drift`, writing timestamped reports. It exits 0 without drift, 2 on
-drift, and passes other failures through. A crontab line:
+drift, and passes other failures through. A run with no comparable days also exits 0,
+but the script says that nothing was checked instead of "within threshold". A crontab line:
 
 ```sh
 0 9 * * 1 cd /srv/my-game && COHORTS=exports/cohorts.csv SCENARIO=scenarios/live.json ./examples/telemetry/monitor.sh
@@ -288,8 +313,9 @@ artifact. It is an example to copy into your own repository; idlekit does not ru
 
 `@idlekit/core` exports the loop for direct use: `validateCohortBatch`,
 `observeCohortBatch`, `compareCohorts`, `twoProportionSignificance`,
-`detectRetentionDrift`, `planScenarioRetentionUpdate`, `planRetentionExperiment` and
-`assignExperimentGroup`. [`telemetry-loop-sdk.ts`](../examples/telemetry/telemetry-loop-sdk.ts)
+`detectBatchRetentionDrift` (Holm over several cohorts), `detectRetentionDrift` (one
+cohort), `planScenarioRetentionUpdate`, `planRetentionExperiment` and
+`assignExperimentGroup` (group ids must be unique and non-empty). [`telemetry-loop-sdk.ts`](../examples/telemetry/telemetry-loop-sdk.ts)
 runs them on synthetic cohorts:
 
 ```sh
