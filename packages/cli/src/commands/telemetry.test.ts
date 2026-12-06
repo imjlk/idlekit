@@ -61,9 +61,15 @@ describe("idk telemetry", () => {
       expect(failed.exitCode).toBe(2);
       const out = await readJson<any>(report);
       expect(out.status).toBe("drift");
+      expect(out).toMatchObject({ alpha: 0.05, correction: "holm", comparisons: 6, variant: null });
+      expect(out.notes.join("\n")).toContain("--variant");
       const w41 = out.cohorts.find((cohort: { id: string }) => cohort.id === "2026-w41-control");
       expect(w41.status).toBe("drift");
-      expect(w41.findings.find((finding: { day: number }) => finding.day === 7).drift).toBe(true);
+      const day = (value: number) => w41.findings.find((finding: { day: number }) => finding.day === value);
+      // D1 (-8 pp, p ≈ 0.005) survives the Holm correction over six cohort days; D7 (-5 pp, p ≈ 0.024) does not.
+      expect(day(1)).toMatchObject({ significant: true, drift: true });
+      expect(day(1).adjustedAlpha).toBeCloseTo(0.05 / 6, 12);
+      expect(day(7)).toMatchObject({ assumptionOutsideInterval: true, significant: false, drift: false });
       const control = out.cohorts.find((cohort: { id: string }) => cohort.id === "2026-w40-control");
       expect(control.status).toBe("within-threshold");
 
@@ -73,6 +79,67 @@ describe("idk telemetry", () => {
       expect(JSON.parse(only.stdout).status).toBe("within-threshold");
       const loose = runCliJson(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--threshold-pp", "10"]);
       expect(loose.status).toBe("within-threshold");
+    } finally { await removePath(dir); }
+  });
+
+  it("drift --variant checks a treatment against its own scenario", async () => {
+    const dir = await createTempDir("idlekit-telemetry-variant");
+    try {
+      // The fast-start treatment assumes the +7 pp D1 lift it was observed to deliver.
+      const treatment = resolve(dir, "fast-start.json");
+      const source = await readJson<Record<string, any>>(VARIANT_B);
+      source.monetization = { ...source.monetization, retention: { ...source.monetization?.retention, d1: 0.47 } };
+      await writeText(treatment, JSON.stringify(source));
+      const own = runCliJson(["telemetry", "drift", CSV, "--scenario", treatment, "--variant", "fast-start"]);
+      expect(own.variant).toBe("fast-start");
+      expect(own.cohorts.map((cohort: { id: string }) => cohort.id)).toEqual(["2026-w40-fast-start"]);
+      expect(own.notes).toEqual([]);
+      expect(own.cohorts[0].findings.find((finding: { day: number }) => finding.day === 1).differencePercentagePoints).toBeCloseTo(0, 9);
+      const control = runCliJson(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--variant", "control", "--format", "json"]);
+      expect(control.cohorts.map((cohort: { id: string }) => cohort.id)).toEqual(["2026-w40-control", "2026-w41-control"]);
+      expect(control.comparisons).toBe(4);
+      const md = runCli(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--format", "md"]).stdout;
+      expect(md).toContain("family-wise alpha 0.05 (Holm over 6 cohort days)");
+      expect(md).toContain("| Holm alpha |");
+      expect(md).toContain("Holm's correction keep the chance of any false alert");
+      const loose = runCli(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--no-require-interval", "--threshold-pp", "0", "--format", "md"]).stdout;
+      expect(loose).not.toContain("Holm's correction keep the chance of any false alert");
+      expect(loose).toContain("no false-alert bound");
+      const missing = runCli(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--variant", "absent"], { check: false });
+      expect(missing.exitCode).not.toBe(0);
+      expect(missing.stderr).toContain("No cohort has variant absent");
+      const mismatch = runCli(["telemetry", "drift", CSV, "--scenario", SCENARIO, "--variant", "fast-start", "--cohort", "2026-w41-control"], { check: false });
+      expect(mismatch.exitCode).not.toBe(0);
+    } finally { await removePath(dir); }
+  });
+
+  it("patch rejects out-of-range seeds before running", () => {
+    for (const seed of ["-1", "4294967296", "1.5"]) {
+      const result = runCli(["telemetry", "patch", CSV, "--cohort", "2026-w41-control", "--scenario", SCENARIO, "--horizons", "1m", "--seed", seed], { check: false });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain("--seed");
+    }
+  });
+
+  it("patch lets --strategy replace an unregistered authored strategy and records the plugin digest", async () => {
+    const dir = await createTempDir("idlekit-telemetry-strategy");
+    try {
+      const scenario = resolve(dir, "custom-strategy.json");
+      const tutorial = await readJson<ScenarioV1>(SCENARIO);
+      await writeText(scenario, JSON.stringify({ ...tutorial, clock: { ...tutorial.clock, stepSec: 60 }, strategy: { id: "studio-only-strategy", params: {} } }));
+      const args = ["telemetry", "patch", CSV, "--cohort", "2026-w41-control", "--scenario", scenario, "--horizons", "1m"];
+      const authored = runCli(args, { check: false });
+      expect(authored.exitCode).not.toBe(0);
+      const overridden = runCliJson([...args, "--strategy", "greedy"]);
+      expect(overridden.patchStatus).toBe("ready");
+      expect(overridden.diff).toHaveLength(1);
+      expect(overridden._meta.pluginDigest).toEqual({});
+
+      const plugin = resolve(REPO_ROOT, "examples/plugins/custom-econ-plugin.ts");
+      const withPlugin = runCliJson([...args, "--strategy", "greedy", "--plugin", plugin, "--allow-plugin", "true"]);
+      const digests = Object.keys(withPlugin._meta.pluginDigest);
+      expect(digests).toHaveLength(1);
+      expect(digests[0]).toEndWith("custom-econ-plugin.ts");
     } finally { await removePath(dir); }
   });
 
