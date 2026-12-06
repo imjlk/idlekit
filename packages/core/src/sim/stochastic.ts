@@ -205,9 +205,10 @@ function eventScheduleTicks(events: readonly StochasticSpec["events"][number][],
  * Crit, drop, and event rolls are independent, so each tick's expectation is closed form. Events are not
  * independent in time: every window opens at a multiple of its length, so events can share their active span,
  * and a tick counts as active when it starts inside the span, whatever `dt` is. The event term is therefore
- * averaged tick by tick over one period of the joint schedule. When that period exceeds
- * `EXPECTED_FACTOR_MAX_TICKS` (or the window lengths are incommensurate with `dt`) it is averaged over that
- * many ticks instead, which is an approximation.
+ * averaged tick by tick over the first `EXPECTED_FACTOR_MAX_TICKS` ticks. When the window lengths divide a whole
+ * number of ticks and the schedule visibly repeats (the second period and the last full period in that horizon
+ * match the first), one period gives the same average and is read instead. A schedule that does not repeat within
+ * the horizon (a very long or incommensurate window) is approximated by the horizon average.
  */
 export function expectedStochasticIncomeFactor(spec: StochasticSpec, dt: number): number {
   const step = Number.isFinite(dt) && dt > 0 ? dt : 1;
@@ -215,17 +216,27 @@ export function expectedStochasticIncomeFactor(spec: StochasticSpec, dt: number)
   const events = spec.events.filter((event) => event.chance > 0);
   let eventMean = 1;
   if (events.length > 0) {
-    const ticks = eventScheduleTicks(events, step, EXPECTED_FACTOR_MAX_TICKS) ?? EXPECTED_FACTOR_MAX_TICKS;
-    let sum = 0;
-    for (let i = 0; i < ticks; i += 1) {
-      const time = i * step;
+    const tickMultiplier = (index: number): number => {
+      const time = index * step;
       let multiplier = 1;
       for (const event of events) {
         const into = time - Math.floor(time / event.windowSec) * event.windowSec;
         if (into < event.durationSec) multiplier *= 1 + event.chance * (event.incomeMultiplier - 1);
       }
-      sum += multiplier;
-    }
+      return multiplier;
+    };
+    // A period from a rounded ratio can drift across a window boundary, so keep it only if the ticks repeat.
+    const period = eventScheduleTicks(events, step, EXPECTED_FACTOR_MAX_TICKS);
+    const repeats = (offset: number): boolean => {
+      for (let i = 0; i < period!; i += 1) if (tickMultiplier(i) !== tickMultiplier(offset + i)) return false;
+      return true;
+    };
+    const ticks =
+      period !== null && repeats(period) && repeats((Math.max(1, Math.floor(EXPECTED_FACTOR_MAX_TICKS / period) - 1)) * period)
+        ? period
+        : EXPECTED_FACTOR_MAX_TICKS;
+    let sum = 0;
+    for (let i = 0; i < ticks; i += 1) sum += tickMultiplier(i);
     eventMean = sum / ticks;
   }
   let bonus = 0;

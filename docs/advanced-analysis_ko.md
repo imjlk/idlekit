@@ -20,7 +20,7 @@ English version: [advanced-analysis.md](./advanced-analysis.md)
 - `drops`: 포아송 드롭. `dt`초 tick은 `1 - exp(-ratePerSec * dt)` 확률로 발생하고 tick 기본 수입의 `rewardIncomeSec`초어치를 준다.
 - `events`: `windowSec` 창마다 한 번 굴린다. 발동한 이벤트는 창의 처음 `durationSec`초 동안 수입을 배로 만든다.
 
-각 추첨은 run 시드, 스트림 id, tick(또는 창) 번호의 해시다. 상태를 들고 다니지 않으므로 planner preview, 재개한 run, 새 run이 같은 tick에서 같은 운을 본다. Monte Carlo draw처럼 시드를 바꾸면 운이 바뀐다. `stochastic` 블록이 켜져 있으면 모델은 `analytic` 힌트를 내지 않으므로 exact ETA는 시뮬레이션으로 돌아간다. core의 `expectedStochasticIncomeFactor(spec, dt)`는 설계 점검용으로 runner의 tick 격자에서 본 장기 평균 배율을 준다. 창의 일부를 공유하는 이벤트는 함께 평균하고, tick이 이벤트 안에서 시작하면 그 tick 전체를 이벤트 안으로 세므로 큰 `dt`는 짧은 이벤트를 tick 단위로 읽는다. 주기가 백만 tick을 넘는 일정은 그만큼의 tick으로 평균하며, 이는 근사다.
+각 추첨은 run 시드, 스트림 id, tick(또는 창) 번호의 해시다. 상태를 들고 다니지 않으므로 planner preview, 재개한 run, 새 run이 같은 tick에서 같은 운을 본다. Monte Carlo draw처럼 시드를 바꾸면 운이 바뀐다. `stochastic` 블록이 켜져 있으면 모델은 `analytic` 힌트를 내지 않으므로 exact ETA는 시뮬레이션으로 돌아간다. core의 `expectedStochasticIncomeFactor(spec, dt)`는 설계 점검용으로 runner의 tick 격자에서 본 장기 평균 배율을 준다. 창의 일부를 공유하는 이벤트는 함께 평균하고, tick이 이벤트 안에서 시작하면 그 tick 전체를 이벤트 안으로 세므로 큰 `dt`는 짧은 이벤트를 tick 단위로 읽는다. 백만 tick 안에 반복되지 않는 일정(아주 긴 창이나 tick의 정수배로 나누어떨어지지 않는 창)은 그 tick들로 평균하며, 이는 근사다.
 
 [`30-lucky-forge-v1.json`](../examples/tutorials/30-lucky-forge-v1.json)은 Monte Carlo draw 16개를 쓰는 예제다.
 

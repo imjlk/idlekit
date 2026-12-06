@@ -339,6 +339,9 @@ describe("analysis correctness follow-ups", () => {
     // A window far longer than the swept ticks boosts only the first tick, not every tick.
     const rare = parseStochasticSpec({ events: [{ id: "eclipse", windowSec: 1e10, chance: 1, durationSec: 1, incomeMultiplier: 3 }] });
     expect(expectedStochasticIncomeFactor(rare, 1)).toBeCloseTo(1 + 2 / 1_000_000, 12);
+    // A window a hair longer than dt looks like a one-tick period, but every later tick lands just before its window.
+    const drifting = parseStochasticSpec({ events: [{ id: "drift", windowSec: 1.0000000001, chance: 1, durationSec: 0.1, incomeMultiplier: 3 }] });
+    expect(expectedStochasticIncomeFactor(drifting, 1)).toBeCloseTo(1 + 2 / 1_000_000, 12);
     // A random mix: the draw-averaged mean converges to the expectation.
     const mixed = parseStochasticSpec({
       crit: { chance: 0.1, multiplier: 5 },
