@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire } from "module";
 import { resolve } from "path";
+import { RELEASE_PACKAGES } from "./release-packages";
 
 const { parse } = createRequire(resolve(import.meta.dir, "../packages/cli/package.json"))("yaml") as {
   parse: (input: string) => unknown;
@@ -23,6 +24,7 @@ type Workflow = {
   jobs: { prepare: Job; plan: Job; publish: Job };
 };
 const workflow = parse(readFileSync(resolve(import.meta.dir, "../.github/workflows/release.yml"), "utf8")) as Workflow;
+const PACKAGE_NAMES = RELEASE_PACKAGES.map((dir) => dir.slice("packages/".length));
 const triggers = (file: string) =>
   (parse(readFileSync(resolve(import.meta.dir, "../.github/workflows", file), "utf8")) as { on: Record<string, unknown> }).on;
 
@@ -39,6 +41,34 @@ function allows(guard: string, event: string, ref: string, publish: boolean): bo
 }
 
 describe("release preparation and publishing", () => {
+  it("commits and lists exactly the release packages in the prepare job", () => {
+    const create = workflow.jobs.prepare.steps.find((step) => step.name === "Create or update release PR")!.run!;
+    const releaseFiles = (paths: Iterable<string>) => [...paths].filter((path) => path.startsWith("packages/")).sort();
+    const expected = releaseFiles(RELEASE_PACKAGES.flatMap((dir) => [`${dir}/package.json`, `${dir}/CHANGELOG.md`]));
+    const allowed = create.match(/^\s*(\.sampo\/changesets\/\*\.md\|[^)]*)\) ;;$/m)?.[1]?.split("|");
+    expect(releaseFiles(allowed ?? [])).toEqual(expected);
+    const added = create.match(/^\s*git add -- (.*)$/m)?.[1]?.split(/\s+/);
+    expect(releaseFiles(added ?? [])).toEqual(expected);
+    const listed = create.match(/for \(const pkg of (\[[^\]]*\])\)/)?.[1];
+    expect(JSON.parse(listed ?? "null")).toEqual(PACKAGE_NAMES);
+  });
+
+  it("names every public workspace once, after the workspaces it depends on", async () => {
+    const published: string[] = [];
+    for (const path of new Bun.Glob("packages/*/package.json").scanSync({ cwd: resolve(import.meta.dir, "..") })) {
+      const manifest = await Bun.file(resolve(import.meta.dir, "..", path)).json();
+      if (manifest.private !== true && manifest.publishConfig?.access === "public") published.push(path.replace(/\/package\.json$/, ""));
+    }
+    expect(published.sort()).toEqual([...RELEASE_PACKAGES].sort());
+    const names: string[] = [];
+    for (const dir of RELEASE_PACKAGES) {
+      const manifest = await Bun.file(resolve(import.meta.dir, "..", dir, "package.json")).json();
+      const internal = Object.keys(manifest.dependencies ?? {}).filter((name) => name.startsWith("@idlekit/"));
+      expect({ dir, unordered: internal.filter((name) => !names.includes(name)) }).toEqual({ dir, unordered: [] });
+      names.push(manifest.name);
+    }
+  });
+
   for (const outcome of ["successful", "failed"] as const) {
     it(`selects npm and restores the exact publish lockfile after a ${outcome} publisher`, async () => {
       const steps = workflow.jobs.publish.steps;
@@ -106,9 +136,11 @@ describe("release preparation and publishing", () => {
     const fixture = await mkdtemp(prefix);
     try {
       await mkdir(resolve(fixture, "tools"));
-      await Bun.write(resolve(fixture, "tools/release-lockfile.ts"), readFileSync(resolve(import.meta.dir, "release-lockfile.ts")));
+      for (const file of ["release-lockfile.ts", "release-packages.ts"]) {
+        await Bun.write(resolve(fixture, "tools", file), readFileSync(resolve(import.meta.dir, file)));
+      }
       await Bun.write(resolve(fixture, "package.json"), JSON.stringify({ name: "fixture", private: true, workspaces: ["packages/*"] }));
-      for (const pkg of ["money", "core", "cli"]) {
+      for (const pkg of PACKAGE_NAMES) {
         await mkdir(resolve(fixture, "packages", pkg), { recursive: true });
         await Bun.write(resolve(fixture, "packages", pkg, "package.json"), JSON.stringify({ name: `@idlekit/${pkg}`, version: "0.1.1" }));
       }
@@ -127,14 +159,14 @@ describe("release preparation and publishing", () => {
       expect(await Bun.file(resolve(fixture, "bun.lock")).exists()).toBeFalse();
       expect(new Uint8Array(await Bun.file(resolve(fixture, "idlekit-release.bun.lock")).arrayBuffer())).toEqual(before);
       // Sampo's version/changelog phase is exercised with the pinned binaries in the release fixture.
-      for (const pkg of ["money", "core", "cli"]) {
+      for (const pkg of PACKAGE_NAMES) {
         await Bun.write(resolve(fixture, "packages", pkg, "package.json"), JSON.stringify({ name: `@idlekit/${pkg}`, version: "0.2.0" }));
       }
       await execute(steps[refresh]!.run!);
       type FixtureLock = { packages: unknown; workspaces: Record<string, { version: string }> };
       const after = Bun.JSONC.parse(await Bun.file(resolve(fixture, "bun.lock")).text()) as FixtureLock;
       expect(after.packages).toEqual((Bun.JSONC.parse(new TextDecoder().decode(before)) as FixtureLock).packages);
-      for (const pkg of ["money", "core", "cli"]) expect(after.workspaces[`packages/${pkg}`]?.version).toBe("0.2.0");
+      for (const pkg of PACKAGE_NAMES) expect(after.workspaces[`packages/${pkg}`]?.version).toBe("0.2.0");
     } finally {
       if (!resolve(fixture).startsWith(prefix)) throw new Error("Unexpected release fixture path");
       await rm(fixture, { recursive: true, force: true });

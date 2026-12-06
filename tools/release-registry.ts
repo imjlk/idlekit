@@ -2,7 +2,7 @@ import { appendFileSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { resolve } from "path";
-import { releaseWorkspaces } from "./release-lockfile";
+import { RELEASE_PACKAGES } from "./release-packages";
 
 const ROOT = resolve(import.meta.dir, "..");
 const REGISTRY = "https://registry.npmjs.org";
@@ -97,7 +97,7 @@ export function checkRegistryManifest(id: string, manifest: RegistryManifest, re
 
 async function releaseManifests(): Promise<Array<{ name: string; version: string }>> {
   const out: Array<{ name: string; version: string }> = [];
-  for (const workspace of releaseWorkspaces) {
+  for (const workspace of RELEASE_PACKAGES) {
     const manifest = await Bun.file(resolve(ROOT, workspace, "package.json")).json();
     if (typeof manifest.name !== "string" || typeof manifest.version !== "string") {
       throw new Error(`Missing name or version in ${workspace}/package.json`);

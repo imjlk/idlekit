@@ -17,6 +17,7 @@ import {
   type Span,
 } from "./graph-query";
 import { plannerStepOnceBound } from "./planner-binding";
+import { RELEASE_PACKAGES } from "./release-packages";
 
 const failures: string[] = [];
 
@@ -363,7 +364,7 @@ async function main(): Promise<void> {
   }
 
   if (dev["@ttsc/graph"] !== "0.39.2") fail(`root @ttsc/graph is ${String(dev["@ttsc/graph"])}`);
-  for (const rel of ["packages/money/package.json", "packages/core/package.json", "packages/cli/package.json"]) {
+  for (const rel of RELEASE_PACKAGES.map((dir) => `${dir}/package.json`)) {
     const pkg = await readJson(join(root, rel));
     const names = [
       "dependencies",

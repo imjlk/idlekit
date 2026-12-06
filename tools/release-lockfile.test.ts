@@ -2,21 +2,22 @@ import { expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { preserveReleaseLockfile, releaseWorkspaces, verifyReleaseLockfile } from "./release-lockfile";
+import { preserveReleaseLockfile, verifyReleaseLockfile } from "./release-lockfile";
+import { RELEASE_PACKAGES } from "./release-packages";
 
 const snapshot: Record<string, any> = {
   lockfileVersion: 1,
   configVersion: 1,
   workspaces: {
     "": { name: "fixture", dependencies: { dependency: "^1.0.0" } },
-    ...Object.fromEntries(releaseWorkspaces.map((path) => [path, { name: path, version: "0.1.1", dependencies: { dependency: "^1.0.0" } }])),
+    ...Object.fromEntries(RELEASE_PACKAGES.map((path) => [path, { name: path, version: "0.1.1", dependencies: { dependency: "^1.0.0" } }])),
   },
   packages: { dependency: ["dependency@1.0.0", "", { dependencies: { nested: "^1.0.0" } }, "sha512-fixture"] },
 };
-const versions = Object.fromEntries(releaseWorkspaces.map((path) => [path, "0.2.0"]));
+const versions = Object.fromEntries(RELEASE_PACKAGES.map((path) => [path, "0.2.0"]));
 function prepared(): any {
   const next = structuredClone(snapshot);
-  for (const workspace of releaseWorkspaces) next.workspaces[workspace]!.version = versions[workspace]!;
+  for (const workspace of RELEASE_PACKAGES) next.workspaces[workspace]!.version = versions[workspace]!;
   return next;
 }
 function verify(next: unknown): void {
@@ -46,10 +47,10 @@ it("rejects changes outside workspace versions and a manifest/version mismatch",
   changedRoot.workspaces[""].dependencies.dependency = "^2.0.0";
   expect(() => verify(changedRoot)).toThrow("locked dependency data");
   const changedWorkspace = prepared();
-  changedWorkspace.workspaces[releaseWorkspaces[0]].dependencies.dependency = "^2.0.0";
+  changedWorkspace.workspaces[RELEASE_PACKAGES[0]].dependencies.dependency = "^2.0.0";
   expect(() => verify(changedWorkspace)).toThrow("locked dependency data");
   const mismatchedVersion = prepared();
-  mismatchedVersion.workspaces[releaseWorkspaces[0]].version = "0.3.0";
+  mismatchedVersion.workspaces[RELEASE_PACKAGES[0]].version = "0.3.0";
   expect(() => verify(mismatchedVersion)).toThrow("version does not match");
 });
 

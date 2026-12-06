@@ -3,6 +3,7 @@ import { existsSync } from "fs";
 import { delimiter, dirname, resolve } from "path";
 import { ROOT, readText, sha256Hex, withFileLock, writeText } from "./_bun";
 import { parseNpmPackEntries } from "./npm-pack";
+import { RELEASE_PACKAGES } from "./release-packages";
 
 type SnippetSpec = Readonly<{
   readmePath: string;
@@ -80,7 +81,7 @@ async function prepareConsumer(): Promise<string> {
   // Pack one package at a time, in dependency order. Each prepack rewrites its package.json, and a
   // concurrent CLI bundle reads core's package.json while that rewrite is in flight.
   const tarballs: string[] = [];
-  for (const pkgDir of ["packages/money", "packages/core", "packages/cli"]) {
+  for (const pkgDir of RELEASE_PACKAGES) {
     tarballs.push(await packPackage(pkgDir, packsDir));
   }
   await writeText(

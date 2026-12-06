@@ -3,6 +3,7 @@ import { dirname, resolve } from "path";
 import { copyFile } from "fs/promises";
 import { withFileLock } from "./_bun";
 import { parseNpmPackEntries } from "./npm-pack";
+import { RELEASE_PACKAGES } from "./release-packages";
 import { inspectTarballListing, type TarballCheck } from "./tarball-check";
 import type { LibrarySmokeResult } from "./fixtures/consumers/time-boundaries-smoke";
 
@@ -16,7 +17,6 @@ const ROOT = process.cwd();
 const TMP_ROOT = resolve(ROOT, "tmp", "install-smoke");
 const PACKS_DIR = resolve(TMP_ROOT, "packs");
 const CONSUMER_DIR = resolve(TMP_ROOT, "consumer");
-const PACKAGES = ["packages/money", "packages/core", "packages/cli"] as const;
 
 function packageBinPath(): string {
   return process.platform === "win32"
@@ -114,7 +114,7 @@ await $`mkdir -p ${PACKS_DIR} ${CONSUMER_DIR}`.quiet();
 // Pack one package at a time, in dependency order. Each prepack rewrites its package.json, and a
 // concurrent CLI bundle reads core's package.json while that rewrite is in flight.
 const packed: Awaited<ReturnType<typeof packPackage>>[] = [];
-for (const pkgDir of PACKAGES) packed.push(await packPackage(pkgDir));
+for (const pkgDir of RELEASE_PACKAGES) packed.push(await packPackage(pkgDir));
 await writeConsumerPackageJson();
 await $`npm install --no-audit --no-fund ${packed.map((entry) => entry.tarballPath)}`.cwd(CONSUMER_DIR).quiet();
 
@@ -132,6 +132,7 @@ for (const check of tarballChecks) {
   if (!check.hasReadme) throw new Error(`tarball missing README.md: ${check.name}`);
   if (!check.hasLicense) throw new Error(`tarball missing LICENSE: ${check.name}`);
   if (check.hasTestArtifacts) throw new Error(`tarball still contains test artifacts: ${check.name}`);
+  if (check.hasTestkit) throw new Error(`tarball contains testkit files: ${check.name}`);
 }
 
 const out = {
