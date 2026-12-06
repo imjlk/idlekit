@@ -239,7 +239,7 @@ describe("prestige", () => {
     const after = reset.apply(ctx, ready);
     expect(after.wallet.money.amount).toBe(25);
     expect(after.maxMoneyEver.amount).toBe(25);
-    expect(after.vars).toEqual({ level: 2, runStartT: 150 });
+    expect(after.vars).toEqual({ level: 2, runStartT: 150, keptLevels: 2 });
     expect(after.prestige.count).toBe(1);
     expect(after.prestige.points).toBeGreaterThan(0);
     expect(after.prestige.multiplier).toBe(1 + 0.5 * after.prestige.points);
@@ -530,5 +530,121 @@ describe("codex follow-ups", () => {
       generators: [{ id: "mine", produces: "primary", incomePerLevel: "1" }],
     });
     expect(model.netWorth!(ctxFor<number, V>(E), stateFor<V>({})).amount).toBe(100);
+  });
+});
+
+describe("analysis correctness follow-ups", () => {
+  const E = createNumberEngine();
+
+  it("omits bulk quotes the Number engine cannot represent instead of aborting the run", () => {
+    // 10 * 2^950 is representable; 100 more levels are not.
+    const exponential = createExponentialModel<number, "C">({ growthRate: 1, costBase: "10", costGrowth: 2 });
+    const ectx = ctxFor<number, { level?: number }>(E);
+    const estate = stateFor({ level: 950 });
+    const buy = exponential.actions(ectx, estate).find((action) => action.id === "buy.generator")!;
+    expect(buy.bulk!(ectx, estate).map((quote) => quote.size)).toEqual([1, 10, 25]);
+
+    type MV = { levels?: Record<string, number>; balances?: Record<string, string> };
+    const multi = createMultiCurrencyModel<number, "C">({
+      primary: { idleIncome: "0" },
+      currencies: [{ id: "gem" }],
+      generators: [{ id: "mine", produces: "primary", incomePerLevel: "1", costBase: "10", costGrowth: 2 }],
+    });
+    const mctx = ctxFor<number, MV>(E);
+    const mstate = stateFor<MV>({ levels: { mine: 950 } });
+    const mine = multi.actions(mctx, mstate).find((action) => action.id === "buy.mine")!;
+    expect(mine.bulk!(mctx, mstate).map((quote) => quote.size)).toEqual([1, 10, 25]);
+
+    type PV = { levels?: Record<string, number>; stock?: Record<string, string> };
+    const chain = createProductionChainModel<number, "C">({
+      primary: { idleIncome: "0" },
+      recipes: [{ id: "press", outputs: { primary: "1" }, build: { base: "10", growth: 2 } }],
+    });
+    const pctx = ctxFor<number, PV>(E);
+    const pstate = stateFor<PV>({ levels: { press: 950 } });
+    const press = chain.actions(pctx, pstate).find((action) => action.id === "build.press")!;
+    expect(press.bulk!(pctx, pstate).map((quote) => quote.size)).toEqual([1, 10, 25]);
+  });
+
+  it("keeps a locked recipe with levels out of the steady-state flow, as evolve does", () => {
+    const chain: ProductionChainParamsInput = {
+      primary: { idleIncome: "0" },
+      resources: [{ id: "ore", valueInPrimary: 1 }],
+      recipes: [
+        { id: "mine", outputs: { ore: "1" }, timeSec: 1 },
+        { id: "sell", inputs: { ore: "1" }, outputs: { primary: "20" }, timeSec: 1, unlock: [{ recipe: "mine", level: 2 }] },
+      ],
+    };
+    const analysis = analyzeProductionChain(chain, { mine: 1, sell: 1 });
+    const sell = analysis.recipes.find((row) => row.id === "sell")!;
+    expect(sell.batchesPerSec).toBe(0);
+    expect(sell.limitedBy).toBe("locked");
+    expect(analysis.primaryPerSec).toBe(0);
+    expect(analysis.resources.find((row) => row.id === "ore")!.surplusPerSec).toBe(1);
+    // The next mine level opens the gate: 1 ore of surplus becomes 20 primary plus 1 ore.
+    expect(analysis.recipes.find((row) => row.id === "mine")!.marginalValuePerSec).toBe(20);
+  });
+
+  it("applies the prestige multiplier to primary outputs only in a build quote, as evolve does", () => {
+    type PV = { levels?: Record<string, number>; stock?: Record<string, string> };
+    const model = createProductionChainModel<number, "C">({
+      primary: { idleIncome: "0" },
+      resources: [{ id: "ore", valueInPrimary: 3 }],
+      recipes: [
+        { id: "forge", inputs: { primary: "10" }, outputs: { primary: "6" }, timeSec: 1 },
+        { id: "mine", outputs: { ore: "1" }, timeSec: 1 },
+      ],
+    });
+    const ctx = ctxFor<number, PV>(E);
+    const state = { ...stateFor<PV>({ levels: {} }, 1e6), prestige: { count: 1, points: 2, multiplier: 2 } };
+    const delta = (id: string) => model.actions(ctx, state).find((action) => action.id === `build.${id}`)!.bulk!(ctx, state)[0]!.deltaIncomePerSec!.amount;
+    // evolve: 6 primary out times 2, minus 10 primary in.
+    const next = model.evolve!(ctx, { ...state, vars: { levels: { forge: 1 } } }, 1);
+    expect(next.wallet.money.amount - state.wallet.money.amount).toBe(2);
+    expect(delta("forge")).toBe(2);
+    // A resource output is not boosted by the multiplier.
+    expect(delta("mine")).toBe(3);
+  });
+
+  it("does not count levels kept through a reset toward the next reset's gain", () => {
+    const params = {
+      generator: { costBase: "1000", costGrowth: 1.15 },
+      prestige: { requirement: "1e3", formula: { kind: "root" as const, scale: 10, exponent: 0.5 }, minRunSec: 0, starterCash: "0", keepLevels: 2 },
+    };
+    const rules = prestigeParamsSchema.parse(params).prestige;
+    const model = createPrestigeModel<number, "C">(params);
+    type V = { level?: number; runStartT?: number; keptLevels?: number };
+    const ctx = ctxFor<number, V>(E);
+    const reset = (state: SimState<number, "C", V>) =>
+      model.actions(ctx, state).find((action) => action.id === PRESTIGE_RESET_ACTION_ID)!;
+    const invested = (from: number, count: number) => (1000 * Math.pow(1.15, from) * (Math.pow(1.15, count) - 1)) / 0.15;
+    // The first run counts every level it holds.
+    const first = stateFor<V>({ level: 10, runStartT: 0 }, 0, 100);
+    expect(model.prestige!.pointsFrom(ctx, first)).toBe(prestigePointsFor(E, rules, invested(0, 10)));
+    const after = reset(first).apply(ctx, first);
+    expect(after.vars.level).toBe(2);
+    // The kept levels alone are worth more than the requirement, but this run has earned nothing yet.
+    expect(model.prestige!.pointsFrom(ctx, after)).toBe(0);
+    expect(reset(after).canApply(ctx, after)).toBe(false);
+    // Levels bought after the reset count from the kept level up.
+    const grown = { ...after, t: 200, vars: { ...after.vars, level: 8 } };
+    expect(prestigePointsFor(E, rules, invested(2, 6))).toBeLessThan(prestigePointsFor(E, rules, invested(0, 8)));
+    expect(model.prestige!.pointsFrom(ctx, grown)).toBe(prestigePointsFor(E, rules, invested(2, 6)));
+    // Net worth still reports every level held.
+    expect(model.netWorth!(ctx, grown).amount).toBeCloseTo(invested(0, 8), 6);
+  });
+
+  it("clamps an omitted secondary balance's initial amount to its cap", () => {
+    type V = { levels?: Record<string, number>; balances?: Record<string, string> };
+    const model = createMultiCurrencyModel<number, "C">({
+      primary: { idleIncome: "0" },
+      currencies: [{ id: "gem", initial: "100", cap: "5", valueInPrimary: 1 }],
+      generators: [{ id: "mine", produces: "primary", incomePerLevel: "1", costCurrency: "gem", costBase: "10" }],
+    });
+    const ctx = ctxFor<number, V>(E);
+    const state = stateFor<V>({});
+    expect(model.netWorth!(ctx, state).amount).toBe(5);
+    const buy = model.actions(ctx, state).find((action) => action.id === "buy.mine")!;
+    expect(buy.canApply(ctx, state)).toBe(false);
   });
 });

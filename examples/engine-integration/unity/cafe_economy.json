@@ -11,6 +11,7 @@
   "durationSec": 1200,
   "initialWallet": 0,
   "initialWalletText": "0",
+  "initialVarsJson": "{\"owned\":0}",
   "prestigeMultiplier": 1,
   "parameters": [
     {

@@ -13,6 +13,7 @@ import {
   modelKey,
   nonNegativeAmount,
   optionalObjectSchema,
+  quoteBulkSizes,
 } from "./shared";
 
 export const MULTI_CURRENCY_MODEL_ID = "multi-currency" as const;
@@ -228,7 +229,7 @@ export function createMultiCurrencyModel<N, U extends string = string>(
       bulk(_ctx, state) {
         const level = countOf(levelsOf(state)[generator.id]);
         const sizes = paidInPrimary ? bulkSizes(remaining(generator, level)) : remaining(generator, level) >= 1 ? [1] : [];
-        return sizes.map((size) => quote(state, size));
+        return quoteBulkSizes(sizes, (size) => quote(state, size));
       },
       apply(_ctx, state, bulkSize = 1) {
         const level = countOf(levelsOf(state)[generator.id]);

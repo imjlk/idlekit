@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { createModelRegistry, type ScenarioV1 } from "@idlekit/core";
+import { compileScenario, createModelRegistry, createNumberEngine, type ScenarioV1 } from "@idlekit/core";
+import { createLinearFactory } from "../plugin/linearModel";
 import { emitGodotJson, emitGodotTres, emitUnityJson, emitUnityCsv, supportedFileFormats } from "./emitters";
 import { buildEngineParams, decodeEngineParameter, ENGINE_PARAMS_FORMAT, formatEngineNumber, isEngineParamsDocument, type EngineParamsV1 } from "./engineParams";
-import { withinTolerance } from "./runtimeVerify";
+import { verifyRuntime, withinTolerance } from "./runtimeVerify";
+import { loadRegistries } from "../plugin/load";
 import {
   DEFAULT_SUFFIXES,
   fitGeometric,
@@ -283,5 +285,127 @@ describe("runtime tolerance", () => {
     expect(withinTolerance(13.32, 14, { relative: 1e-9, absolute: 1 }).ok).toBe(true);
     expect(withinTolerance(13.32, 14, { relative: 1e-9, absolute: 0 }).ok).toBe(false);
     expect(withinTolerance(0, 0, { relative: 0, absolute: 0 }).rel).toBe(0);
+  });
+});
+
+describe("engine integration fidelity", () => {
+  const registry = createModelRegistry([createLinearFactory()]);
+  const linearScenario = (overrides: Partial<ScenarioV1> = {}): ScenarioV1 => ({
+    schemaVersion: 1,
+    meta: { id: "fidelity" },
+    unit: { code: "COIN" },
+    policy: { mode: "drop" },
+    model: { id: "linear", version: 1, params: { incomePerSec: "1.5", buyCostBase: "10", buyCostGrowth: 1.15, buyIncomeDelta: "0.75" } },
+    initial: { wallet: { unit: "COIN", amount: "5" }, vars: { owned: 0 }, prestige: { multiplier: "2.5" } },
+    clock: { stepSec: 1, durationSec: 100 },
+    ...overrides,
+  });
+  const exportLinear = (scenario: ScenarioV1, levels = 6) =>
+    buildEngineParams({ scenario, registry, scenarioHash: "0".repeat(64), cliVersion: "test", levels });
+
+  it("keeps an absent strategy absent on import", () => {
+    const restored = importScenarioFromEngineParams(doc()).scenario;
+    expect("strategy" in restored).toBe(false);
+    expect(importScenarioFromEngineParams(doc({ strategy: { id: "greedy" } })).scenario.strategy).toEqual({ id: "greedy" });
+  });
+
+  it("applies the prestige multiplier once: runtime formulas match the core model at any multiplier", () => {
+    const scenario = linearScenario();
+    const exported = exportLinear(scenario);
+    const E = createNumberEngine();
+    const compiled = compileScenario<number, string, Record<string, unknown>>({ E, scenario, registry, opts: { allowSuffixNotation: true } });
+    const godot = JSON.parse(emitGodotJson(exported));
+    const unity = JSON.parse(emitUnityJson(exported));
+    const incomeCurve = exported.curves.find(c => c.id === "income")!;
+    expect(exported.levels!.rows).toHaveLength(6);
+    for (const multiplier of [1, 2.5, 7]) {
+      for (let level = 0; level < exported.levels!.rows.length; level += 1) {
+        const state = { ...compiled.initial, prestige: { ...compiled.initial.prestige, multiplier }, vars: { owned: level } };
+        const expected = compiled.model.income(compiled.ctx, state).amount;
+        // idlekit_economy.gd income_at(level, multiplier) and IdlekitEconomy.IncomeAt(owned, multiplier).
+        expect(godot.income_table[level] * multiplier).toBeCloseTo(expected, 9);
+        expect(unity.levels[level].incomePerSec * multiplier).toBeCloseTo(expected, 9);
+        // Past the table both runtimes fall back to the income curve with the same formula.
+        expect((Number(incomeCurve.base) + Number(incomeCurve.perUnit) * level) * multiplier).toBeCloseTo(expected, 9);
+        const cost = compiled.model.actions(compiled.ctx, state).find(a => a.id === "buy.generator")!.cost(compiled.ctx, state)!.amount;
+        expect(godot.cost_table[level]).toBeCloseTo(cost, 9);
+      }
+    }
+    expect(godot.prestige_multiplier).toBe(2.5);
+  });
+
+  it("reads suffix notation amounts through the money parser", () => {
+    const suffixed = doc({ initial: { t: 0, wallet: "1.5aa", vars: {}, prestige: { count: 0, points: "0", multiplier: "2ab" } } });
+    const godot = JSON.parse(emitGodotJson(suffixed));
+    expect(godot.initial_wallet).toBe(1500);
+    expect(godot.prestige_multiplier).toBe(2e6);
+    expect(emitGodotTres(suffixed)).toContain("initial_wallet = 1500.0");
+    const unity = JSON.parse(emitUnityJson(suffixed));
+    expect(unity.initialWallet).toBe(1500);
+    expect(unity.initialWalletText).toBe("1.5aa");
+    expect(unity.prestigeMultiplier).toBe(2e6);
+    const curves = doc({ curves: [{ id: "income", kind: "linear", variable: "owned", base: "1aa", perUnit: "2aa", formula: "" }] });
+    expect(JSON.parse(emitUnityJson(curves)).curves[0]).toMatchObject({ base: 1000, perUnit: 2000 });
+  });
+
+  it("does not read hexadecimal or Infinity strings as numbers", () => {
+    const parameters = [{ key: "hex", type: "string", value: "0x10" }, { key: "inf", type: "string", value: "Infinity" }] as const;
+    const unity = JSON.parse(emitUnityJson(doc({ parameters })));
+    expect(unity.parameters.map((p: { value: number }) => p.value)).toEqual([0, 0]);
+  });
+
+  it("keeps the finite level rows and notes why the table stops when the model rejects a level", () => {
+    const growth = exportLinear(linearScenario({ model: { id: "linear", version: 1, params: { buyCostBase: "10", buyCostGrowth: 1e200 } } }), 5);
+    expect(growth.levels!.rows.map(r => r.cost)).toEqual(["10", "1e+201"]);
+    expect(growth.notes.join("\n")).toContain("Level table stops at 2 of 5 rows");
+    const income = exportLinear(linearScenario({ model: { id: "linear", version: 1, params: { incomePerSec: "1e400" } } }), 5);
+    expect(income.levels!.rows).toEqual([]);
+    expect(income.notes.join("\n")).toContain("Level table stops at 0 of 5 rows");
+    expect(income.curves.map(c => c.id)).toEqual(["buy.generator.cost", "income"]);
+  });
+
+  it("round-trips the scenario sections engines do not read", () => {
+    const source: ScenarioV1 = {
+      ...importScenarioFromEngineParams(doc({ strategy: { id: "greedy" } })).scenario,
+      meta: { id: "full", title: "Full", description: "desc", tags: ["x", "y"] },
+      engine: { name: "breakInfinity" },
+      design: { intent: "scale-fantasy", sessionPattern: { id: "twice-daily", days: 3 } },
+      constraints: { maxActionsPerStep: 1, minPrestigeIntervalSec: 60 },
+      analysis: { eta: { mode: "analytic" }, growth: { windowSec: 30 } },
+      monetization: { retention: { d1: 0.4 } },
+      sim: { fast: true, eventLog: { enabled: false }, offline: { maxSec: 3600 } } as ScenarioV1["sim"],
+      outputs: { format: "md", report: { includeTrace: true } },
+    };
+    const build = (scenario: ScenarioV1) =>
+      buildEngineParams({ scenario, registry: createModelRegistry([]), scenarioHash: "0".repeat(64), cliVersion: "test", levels: 0 });
+    const exported = build(source);
+    expect(exported.format).toBe(ENGINE_PARAMS_FORMAT);
+    const restored = importScenarioFromEngineParams(JSON.parse(JSON.stringify(exported))).scenario;
+    for (const key of ["engine", "design", "constraints", "analysis", "monetization", "sim", "outputs"] as const) {
+      expect(restored[key]).toEqual(source[key] as never);
+    }
+    expect(restored.meta).toEqual({ id: "full", title: "Full", description: "desc", tags: ["x", "y", "imported"] });
+    // A second round trip does not stack the import tag.
+    expect(importScenarioFromEngineParams(build(restored)).scenario.meta?.tags).toEqual(["x", "y", "imported"]);
+  });
+
+  it("treats empty, blank, hexadecimal and Infinity runtime strings as unavailable, not as numbers", async () => {
+    const { modelRegistry, strategyRegistry } = await loadRegistries([]);
+    const scenario = linearScenario({ strategy: { id: "greedy" } });
+    const verify = (value: string | number) => verifyRuntime({
+      scenario, modelRegistry, strategyRegistry, seed: 1, tolerance: { relative: 1e-9, absolute: 1e-9 },
+      traceEvery: 10, durationSec: 20, maxRows: 1,
+      adapter: { id: "probe", incomePerSec: () => 0, actionCosts: () => ({ "buy.generator": value }) },
+    }).metrics.find(m => m.metric === "cost:buy.generator")!;
+    for (const value of ["", "  ", "0x1", "Infinity", "1e400", "1,000"]) {
+      const metric = verify(value);
+      expect({ value, compared: metric.compared, skipped: metric.skipped > 0 }).toEqual({ value, compared: 0, skipped: true });
+    }
+    expect(verify("10").compared).toBeGreaterThan(0);
+    expect(verify(" 1e1 ").compared).toBeGreaterThan(0);
+  });
+
+  it("writes Unity initialVarsJson for every format", () => {
+    expect(JSON.parse(JSON.parse(emitUnityJson(doc())).initialVarsJson)).toEqual({ producers: 1, nested: { a: 1 } });
   });
 });

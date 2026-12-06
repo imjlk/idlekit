@@ -158,20 +158,90 @@ export function stochasticIncomeFactor(spec: StochasticSpec, seed: number, t: nu
   return outcome.multiplier + outcome.bonusIncomeSec / step;
 }
 
+/** Longest tick schedule `expectedStochasticIncomeFactor` sweeps. */
+export const EXPECTED_FACTOR_MAX_TICKS = 1_000_000;
+
+function gcd(a: number, b: number): number {
+  while (b !== 0) [a, b] = [b, a % b];
+  return a;
+}
+
 /**
- * Long-run mean of `stochasticIncomeFactor` for a step of `dt`. Events and crits are treated as independent.
+ * Smallest d <= limit with d * ratio a positive integer (within 1e-9 of it), by continued fractions; null when
+ * there is none. A positive ratio never repeats after zero windows, so a 0/1 convergent is not a period.
+ */
+function periodDenominator(ratio: number, limit: number): number | null {
+  let [h0, h1, k0, k1] = [0, 1, 1, 0];
+  let x = ratio;
+  for (let i = 0; i < 64; i += 1) {
+    const a = Math.floor(x);
+    [h0, h1] = [h1, a * h1 + h0];
+    [k0, k1] = [k1, a * k1 + k0];
+    if (k1 > limit) return null;
+    if (h1 > 0 && Math.abs(k1 * ratio - h1) < 1e-9) return k1;
+    const frac = x - a;
+    if (frac < 1e-15) return null;
+    x = 1 / frac;
+  }
+  return null;
+}
+
+/** Ticks of `step` after which every event's window phase repeats, or null beyond `limit`. */
+function eventScheduleTicks(events: readonly StochasticSpec["events"][number][], step: number, limit: number): number | null {
+  let period = 1;
+  for (const event of events) {
+    const ticks = periodDenominator(step / event.windowSec, limit);
+    if (ticks === null) return null;
+    period = (period / gcd(period, ticks)) * ticks;
+    if (period > limit) return null;
+  }
+  return period;
+}
+
+/**
+ * Long-run mean of `stochasticIncomeFactor` on a grid of ticks `0, dt, 2 dt, ...`, the grid the runner steps.
  * A design-time check: a draw-averaged Monte Carlo income should approach base income times this factor.
+ *
+ * Crit, drop, and event rolls are independent, so each tick's expectation is closed form. Events are not
+ * independent in time: every window opens at a multiple of its length, so events can share their active span,
+ * and a tick counts as active when it starts inside the span, whatever `dt` is. The event term is therefore
+ * averaged tick by tick over the first `EXPECTED_FACTOR_MAX_TICKS` ticks. When the window lengths divide a whole
+ * number of ticks and the schedule visibly repeats (the second period and the last full period in that horizon
+ * match the first), one period gives the same average and is read instead. A schedule that does not repeat within
+ * the horizon (a very long or incommensurate window) is approximated by the horizon average.
  */
 export function expectedStochasticIncomeFactor(spec: StochasticSpec, dt: number): number {
   const step = Number.isFinite(dt) && dt > 0 ? dt : 1;
-  let factor = spec.crit ? 1 + spec.crit.chance * (spec.crit.multiplier - 1) : 1;
-  for (const event of spec.events) {
-    const share = event.chance * (event.durationSec / event.windowSec);
-    factor *= 1 + share * (event.incomeMultiplier - 1);
+  const crit = spec.crit ? 1 + spec.crit.chance * (spec.crit.multiplier - 1) : 1;
+  const events = spec.events.filter((event) => event.chance > 0);
+  let eventMean = 1;
+  if (events.length > 0) {
+    const tickMultiplier = (index: number): number => {
+      const time = index * step;
+      let multiplier = 1;
+      for (const event of events) {
+        const into = time - Math.floor(time / event.windowSec) * event.windowSec;
+        if (into < event.durationSec) multiplier *= 1 + event.chance * (event.incomeMultiplier - 1);
+      }
+      return multiplier;
+    };
+    // A period from a rounded ratio can drift across a window boundary, so keep it only if the ticks repeat.
+    const period = eventScheduleTicks(events, step, EXPECTED_FACTOR_MAX_TICKS);
+    const repeats = (offset: number): boolean => {
+      for (let i = 0; i < period!; i += 1) if (tickMultiplier(i) !== tickMultiplier(offset + i)) return false;
+      return true;
+    };
+    const ticks =
+      period !== null && repeats(period) && repeats((Math.max(1, Math.floor(EXPECTED_FACTOR_MAX_TICKS / period) - 1)) * period)
+        ? period
+        : EXPECTED_FACTOR_MAX_TICKS;
+    let sum = 0;
+    for (let i = 0; i < ticks; i += 1) sum += tickMultiplier(i);
+    eventMean = sum / ticks;
   }
   let bonus = 0;
   for (const drop of spec.drops) bonus += (1 - Math.exp(-drop.ratePerSec * step)) * drop.rewardIncomeSec;
-  return factor + bonus / step;
+  return crit * eventMean + bonus / step;
 }
 
 export type StochasticOutcomeCounts = Readonly<{

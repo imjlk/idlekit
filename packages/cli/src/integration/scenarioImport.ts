@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ScenarioV1 } from "@idlekit/core";
-import { decodeEngineParameter, ENGINE_PARAMS_FORMAT_VERSION, formatEngineNumber, type EngineParameter, type EngineParamType, type EngineParamsV1 } from "./engineParams";
+import { decodeEngineParameter, ENGINE_PARAMS_FORMAT_VERSION, ENGINE_SCENARIO_SECTIONS, formatEngineNumber, type EngineParameter, type EngineParamType, type EngineParamsV1 } from "./engineParams";
 
 export const IMPORT_MAPPING_FORMAT = "idlekit.import-mapping";
 export const IMPORT_MAPPING_SCHEMA_REF = "docs/schemas/import-mapping.v1.schema.json";
@@ -538,12 +538,19 @@ export function importScenarioFromEngineParams(doc: EngineParamsV1, overrides: {
   if (doc.formatVersion !== ENGINE_PARAMS_FORMAT_VERSION) throw new Error(`Unsupported engine parameter format version: ${doc.formatVersion}`);
   const params = restoreParameters(doc);
   const id = overrides.id ?? doc.source.scenarioId ?? "imported-engine-params";
+  const sections = doc.scenarioSections ?? {};
+  if (typeof sections !== "object" || sections === null || Array.isArray(sections)) throw new Error("scenarioSections must be an object");
+  const restored: Record<string, unknown> = {};
+  for (const key of ENGINE_SCENARIO_SECTIONS) {
+    if (sections[key] !== undefined) restored[key] = structuredClone(sections[key]);
+  }
   const scenario: ScenarioV1 = {
     schemaVersion: 1,
     meta: {
       id,
       ...(doc.source.title !== undefined ? { title: doc.source.title } : {}),
-      tags: ["imported"],
+      ...(sections.meta?.description !== undefined ? { description: sections.meta.description } : {}),
+      tags: [...new Set([...(Array.isArray(sections.meta?.tags) ? sections.meta.tags : []), "imported"])],
     },
     unit: { ...doc.unit },
     policy: { ...doc.policy },
@@ -556,7 +563,9 @@ export function importScenarioFromEngineParams(doc: EngineParamsV1, overrides: {
       prestige: { ...doc.initial.prestige },
     },
     clock: { ...doc.clock },
-    strategy: doc.strategy ? { ...doc.strategy } : { id: "greedy" },
+    // An export without a strategy came from a scenario without one; the simulator then buys nothing.
+    ...(doc.strategy ? { strategy: { ...doc.strategy } } : {}),
+    ...restored,
   };
   return {
     scenario,
