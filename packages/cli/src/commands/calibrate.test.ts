@@ -39,6 +39,14 @@ describe("calibrate csv parser", () => {
     }
   });
 
+  it("reads quoted activity values with surrounding spaces and keeps quoted user ids literal", () => {
+    const csv = 'user_id,day,active\n" a ",0," true "\n" a ",1," false "';
+    for (const strict of [false, true]) {
+      const rows = parseCsvTelemetry(csv, strict);
+      expect(rows.map(row => [row.userId, row.active])).toEqual([[" a ", true], [" a ", false]]);
+    }
+  });
+
   it("parses quoted commas, escaped quotes, and multiline cells", () => {
     const csv = [
       "user_id,day,revenue,ad_revenue,acquisition_cost,active",

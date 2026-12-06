@@ -64,8 +64,9 @@ export function parseCohortBatchCsv(raw: string): CohortBatch {
       throw usageError(`Cohort batch CSV line ${line}: cohort ${id} must use one observed_through_day, variant and install_date`);
     }
     const cohort = existing ?? { variant, installDate, observedThroughDay, rows: [] };
-    const userId = cell("user_id").trim();
-    if (!userId) throw usageError(`Cohort batch CSV line ${line} has an empty user_id`);
+    // The parser already trims unquoted cells; a quoted id stays literal, as in the JSON form.
+    const userId = cell("user_id");
+    if (!userId.trim()) throw usageError(`Cohort batch CSV line ${line} has an empty user_id`);
     const row: { -readonly [K in keyof CohortActivityRow]: CohortActivityRow[K] } = { userId, day: csvNumber(cell("day"), line, "day")! };
     if (headers.includes("active")) { const active = csvBoolean(cell("active"), line); if (active !== undefined) row.active = active; }
     // A present money column is measured on every row; an omitted column is unmeasured.

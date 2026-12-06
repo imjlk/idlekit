@@ -13,7 +13,8 @@ import {
  * - `morris`: elementary effects on a p-level grid (r trajectories, r * (k + 1) runs). mu* ranks importance,
  *   sigma flags interaction or non-linearity.
  * - `sobol`: Saltelli (2010) first-order and Jansen total-order estimators from N base rows (N * (k + 2) runs),
- *   with seeded bootstrap intervals.
+ *   with seeded bootstrap intervals. The first-order product centers f(B) on the sample mean, so a large constant
+ *   baseline in the objective does not swamp the estimate.
  *
  * Both are budgeted by `maxRuns` before any run starts. Every random choice is drawn from `seed`.
  * A run that returns null (failed or censored metric) is excluded from the effects it touches and counted.
@@ -192,7 +193,8 @@ function sobolEstimates(rows: SobolRows, k: number): { variance: number; first: 
     let t = 0;
     for (let j = 0; j < n; j += 1) {
       const ab = rows.fAB[i]![j]!;
-      s += rows.fB[j]! * (ab - rows.fA[j]!);
+      // Centering fB leaves the expectation unchanged (E[f(A_B^i) - f(A)] = 0) and removes the mean^2 noise term.
+      s += (rows.fB[j]! - mean) * (ab - rows.fA[j]!);
       t += (rows.fA[j]! - ab) ** 2;
     }
     first.push(s / n / variance);

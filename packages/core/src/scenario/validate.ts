@@ -1,3 +1,4 @@
+import { createNumberEngine, parseMoney } from "@idlekit/money";
 import type { ZodType } from "zod";
 import type { StandardIssue, StandardResult, StandardSchema } from "./standardSchema";
 import type { ScenarioV1 } from "./types";
@@ -139,6 +140,42 @@ function validateInitialBlock(issues: StandardIssue[], input: Record<string, unk
   // A string t concatenates on each tick, and a non-finite t cannot advance.
   if (initial.t !== undefined && initial.t !== null && !isFiniteNumber(initial.t)) {
     pushIssue(issues, "initial.t must be a finite number when provided", "initial.t", initial.t);
+  }
+
+  validateInitialMoneyNotation(issues, initial);
+}
+
+const NOTATION_ENGINE = createNumberEngine();
+
+/**
+ * compileScenario parses these fields with parseMoney and two-letter alpha suffixes (`1.5aa`). Check the same
+ * notation here so `validate` rejects what `simulate` rejects, such as the single-letter suffix `1K`. Only the
+ * notation is checked: a value past one engine's range (`1e400`) is still valid for a big-number engine.
+ */
+function validateInitialMoneyNotation(issues: StandardIssue[], initial: Record<string, unknown>): void {
+  const wallet = isRecord(initial.wallet) ? initial.wallet : {};
+  const prestige = isRecord(initial.prestige) ? initial.prestige : {};
+  const fields: [string, unknown][] = [
+    ["initial.wallet.amount", wallet.amount],
+    ["initial.wallet.bucket", wallet.bucket],
+    ["initial.maxMoneyEver", initial.maxMoneyEver],
+    ["initial.prestige.points", prestige.points],
+    ["initial.prestige.multiplier", prestige.multiplier],
+  ];
+  for (const [path, value] of fields) {
+    // compileScenario skips empty optional fields; an empty or non-string wallet amount is reported above.
+    if (typeof value !== "string" || value.length === 0) continue;
+    try {
+      parseMoney(NOTATION_ENGINE, value, { unit: { code: "_" }, suffix: { kind: "alphaInfinite", minLen: 2 } });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      pushIssue(
+        issues,
+        `${path} must be a decimal, scientific or two-letter suffix amount such as 1500, 1.5e3 or 1.5aa (${reason})`,
+        path,
+        value,
+      );
+    }
   }
 }
 

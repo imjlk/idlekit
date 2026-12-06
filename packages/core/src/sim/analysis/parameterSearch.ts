@@ -11,7 +11,8 @@ import {
  * Budgeted search over a numeric design space: `grid`, `random`, or a small real-coded genetic algorithm (`ga`).
  *
  * The objective is a score the caller computes (lower is better under `minimize`). Null is a failed or censored
- * candidate and never wins. `maxRuns` bounds evaluations before the search starts; `timeLimitMs` stops it between
+ * candidate and never wins. `maxRuns` bounds evaluations before the search starts; a grid needs at least 2^k of them,
+ * so every parameter takes both ends of its range, and refuses a smaller budget. `timeLimitMs` stops it between
  * evaluations and is recorded, because wall time is the one input that is not reproducible. Identical mapped
  * candidates are evaluated once. Every random choice is drawn from `seed`.
  */
@@ -124,6 +125,13 @@ export function searchParameters(options: ParameterSearchOptions): ParameterSear
 
   if (options.method === "grid") {
     const k = parameters.length;
+    // Below 2^k runs the index order would vary only the first parameters and leave the rest at their minimum.
+    const corners = Math.pow(2, k);
+    if (corners > options.maxRuns) {
+      throw new DesignSpaceRejected(
+        `grid search needs maxRuns >= 2^${k} = ${corners} to vary all ${k} parameters (received ${options.maxRuns}); raise maxRuns or use random or ga`,
+      );
+    }
     let levels = Math.max(2, Math.floor(Math.pow(options.maxRuns, 1 / k) + 1e-9));
     while (levels > 2 && Math.pow(levels, k) > options.maxRuns) levels -= 1;
     gridLevels = levels;

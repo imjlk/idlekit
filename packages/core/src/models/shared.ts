@@ -125,6 +125,25 @@ export function bulkSizes(remaining: number): number[] {
   return [1, 10, 25, 100].filter((size) => size <= remaining);
 }
 
+/**
+ * Quote each size in ascending order, stopping at the first optional size (above 1) whose quote leaves the
+ * engine's finite range. Such a purchase could never be paid from a finite wallet, so a big-number engine would
+ * list it as unaffordable; dropping it keeps a representable single purchase from aborting the run.
+ * A size-1 quote out of range still throws `BuiltinModelRangeError`, as `cost` does.
+ */
+export function quoteBulkSizes<Q>(sizes: readonly number[], quote: (size: number) => Q): Q[] {
+  const quotes: Q[] = [];
+  for (const size of sizes) {
+    try {
+      quotes.push(quote(size));
+    } catch (error) {
+      if (size > 1 && error instanceof BuiltinModelRangeError) break;
+      throw error;
+    }
+  }
+  return quotes;
+}
+
 export type SoftCapSpec = Readonly<{
   kind: "pow" | "sqrt" | "log";
   startsAt: string;

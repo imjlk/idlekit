@@ -791,11 +791,26 @@ async function verifyTelemetryLoopExamples(): Promise<void> {
   const documented = [
     "idk telemetry validate examples/telemetry/cohorts.csv examples/telemetry/cohorts.json --format md",
     "idk telemetry drift examples/telemetry/cohorts.csv --scenario examples/tutorials/11-my-game-v1.json --threshold-pp 5 --fail-on-drift --format md",
+    "idk telemetry drift examples/telemetry/cohorts.csv --variant fast-start --scenario examples/tutorials/12-my-game-compare-b.json --format md",
     "idk telemetry patch examples/telemetry/cohorts.csv --cohort 2026-w41-control --scenario examples/tutorials/11-my-game-v1.json --scenario-out tmp/my-game-w41.json --format md",
   ];
+  await ensureDir(tmpDir);
   for (const doc of ["docs/player-telemetry.md", "docs/player-telemetry_ko.md"]) {
-    const lines = (await readText(resolve(ROOT, doc))).split(/\r?\n/);
+    const text = await readText(resolve(ROOT, doc));
+    const lines = text.split(/\r?\n/);
     for (const command of documented) assert(lines.includes(command), `${doc} must document: ${command}`);
+    // Every documented cohort batch JSON example must pass the batch validator.
+    const batches = [...text.matchAll(/```json\r?\n([\s\S]*?)```/g)].map(match => match[1]!).filter(block => /"cohorts"\s*:/.test(block));
+    assert(batches.length > 0, `${doc} must show a cohort batch JSON example`);
+    for (const [index, block] of batches.entries()) {
+      const path = resolve(tmpDir, `${doc.replace(/\W+/g, "-")}-batch-${index}.json`);
+      await writeText(path, block);
+      try {
+        runCli(["telemetry", "validate", path]);
+      } catch (error) {
+        throw new Error(`${doc} cohort batch example ${index + 1} must validate: ${String(error)}`);
+      }
+    }
   }
   const csv = "../../examples/telemetry/cohorts.csv";
   const scenario = "../../examples/tutorials/11-my-game-v1.json";
@@ -804,6 +819,15 @@ async function verifyTelemetryLoopExamples(): Promise<void> {
   // Without --fail-on-drift the report exits 0, so the documented drift can be asserted here.
   const drift = asRecord(runCliJson(["telemetry", "drift", csv, "--scenario", scenario]));
   assert(drift.status === "drift", "the week 41 example cohort must drift from the tutorial scenario");
+  assert(drift.correction === "holm" && drift.comparisons === 6 && drift.alpha === 0.05, "drift must report the Holm family over six cohort days");
+  const week41 = (drift.cohorts as JSONValue[]).map(asRecord).find(cohort => cohort.id === "2026-w41-control");
+  const findings = (week41?.findings as JSONValue[] | undefined ?? []).map(asRecord);
+  assert(
+    findings.find(finding => finding.day === 1)?.drift === true && findings.find(finding => finding.day === 7)?.drift === false,
+    "documented drift: week 41 D1 drifts and D7 is not significant after the Holm correction",
+  );
+  const variant = asRecord(runCliJson(["telemetry", "drift", csv, "--variant", "fast-start", "--scenario", "../../examples/tutorials/12-my-game-compare-b.json"]));
+  assert(variant.variant === "fast-start" && Array.isArray(variant.cohorts) && variant.cohorts.length === 1, "drift --variant must keep only that variant's cohorts");
   const patchedPath = resolve(tmpDir, "my-game-w41.json");
   const patch = asRecord(runCliJson(["telemetry", "patch", csv, "--cohort", "2026-w41-control", "--scenario", scenario, "--scenario-out", patchedPath, "--horizons", "7d"]));
   assert(patch.patchStatus === "ready" && (await pathExists(patchedPath)), "telemetry patch example must write a ready patched scenario");

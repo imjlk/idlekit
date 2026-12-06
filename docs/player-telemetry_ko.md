@@ -121,7 +121,7 @@ CSV에도 `interval95Min`, `interval95Max`를 0~1 비율로 기록하며 미관�
       "variant": "control",
       "installDate": "2026-10-05",
       "observedThroughDay": 7,
-      "rows": [{ "userId": "p-7f3a", "day": 0 }, { "userId": "p-7f3a", "day": 1, "iapRevenue": 0.99 }]
+      "rows": [{ "userId": "p-7f3a", "day": 0, "iapRevenue": 0 }, { "userId": "p-7f3a", "day": 1, "iapRevenue": 0.99 }]
     }
   ]
 }
@@ -153,9 +153,10 @@ idk calibrate examples/telemetry/cohorts.csv --cohort 2026-w41-control --scenari
 
 ## 텔레메트리 루프
 
-`idk telemetry`는 배치에 대해 관측·비교·패치·모니터링을 잇는다. 모든 하위 명령은
-배치 파일 여러 개, `--input-format auto|csv|json`, `--format json|md`, `--out`을 받는다.
-JSON에는 텔레메트리 해시를 담은 `_meta`가 붙는다.
+`idk telemetry`는 배치에 대해 관측·비교·패치·모니터링을 잇는다. `validate`, `compare`,
+`drift`, `patch`는 `--input-format auto|csv|json`으로 배치 파일을 하나 이상 읽고, 이들의
+JSON `_meta`에는 텔레메트리 해시가 붙는다. `experiment`는 배치 대신
+`<group>=<scenario.json>` 변형을 읽는다. 다섯 명령 모두 `--format json|md`와 `--out`을 받는다.
 
 ```sh
 idk telemetry validate examples/telemetry/cohorts.csv examples/telemetry/cohorts.json --format md
@@ -181,9 +182,27 @@ idk telemetry experiment control=examples/tutorials/11-my-game-v1.json fast-star
 ### 드리프트 감지
 
 `drift`는 각 코호트를 시나리오의 명시 가정과 비교한다. 절대 차이가 `--threshold-pp`
-(기본 5퍼센트포인트) 이상이고 **동시에** 가정이 코호트의 Wilson 95% 구간 밖에 있을 때
-그 날짜를 드리프트로 본다. 작은 코호트의 잡음으로는 경보가 울리지 않는다.
-`--no-require-interval`은 구간 조건을 끈다. 상태는 `drift`, `within-threshold`,
+(기본 5퍼센트포인트) 이상이고 **동시에** 양측 정확 이항 검정이 검사한 모든 코호트·날짜에
+대한 Holm 보정 뒤에도 가정을 기각할 때 그 날짜를 드리프트로 본다. 정확 p값은 코호트 크기와
+관계없이 성립하므로, 이 보정은 모든 가정이 맞고 설치가 서로 독립일 때 한 보고서에서 거짓
+경보가 하나라도 날 확률을 `--alpha`(기본 0.05) 이하로 묶는다. 코호트 셋을 두 날짜에서 각각 5%로 검사하면 실행의 약 4분의 1에서
+경보가 울린다. 각 결과에는 `pValue`, 검사에 쓴 Holm 수준 `adjustedAlpha`(가장 작은
+p값은 `alpha / comparisons`), `significant`가 붙고, 보고서에는 `alpha`, `comparisons`,
+`correction: "holm"`이 붙는다. `assumptionOutsideInterval`은 참고용으로 보정하지 않은
+Wilson 95% 구간을 그대로 설명한다. 예제에서 41주 차 D1(-8퍼센트포인트, p ≈ 0.005)은
+드리프트지만 D7(-5퍼센트포인트, p ≈ 0.02)은 여섯 코호트·날짜 가운데에서 유의하지 않다.
+`--no-require-interval`은 유의성 조건을 끈다. 그러면 임계값만으로 판단하므로 거짓 경보
+한계가 없다.
+
+한 번의 실행은 선택한 모든 코호트를 한 시나리오와 비교한다. 배치에 실험군이 섞여 있으면
+`--variant <id>`로 그 변형의 코호트만 남겨 각 군을 자기 시나리오와 비교한다. 여러 변형의
+코호트를 한 시나리오와 비교하면 보고서가 그 사실을 알린다.
+
+```sh
+idk telemetry drift examples/telemetry/cohorts.csv --variant fast-start --scenario examples/tutorials/12-my-game-compare-b.json --format md
+```
+
+상태는 `drift`, `within-threshold`,
 `no-comparable-days`다. `--fail-on-drift`를 주면 보고서를 먼저 쓰고 드리프트일 때
 종료 코드 **2**로 끝난다. 다른 실패는 기존 CLI 종료 코드를 그대로 쓰므로 모니터가
 "리텐션이 움직였다"와 "export가 깨졌다"를 구분할 수 있다.
@@ -223,20 +242,24 @@ idk telemetry experiment control=examples/tutorials/11-my-game-v1.json fast-star
   명시적인 `--mde-pp`는 방향 없는 효과로 해석하며, 변형 가정과 관계없이 baseline ± 효과 중
   [0, 1] 안에서 더 큰 표본 수를 쓰는 방향을 선택한다. alpha 0.05/power 0.8에서
   0.8 → 0.7은 군당 294명, 0.8 → 0.9는 199명이며 baseline 0.8의 명시적 10 pp는 294명이다.
-- 관측 기간. `--daily-installs`를 주면 등록 기간(최소 한 주)과, 등록된 모든 설치가
-  시험 날짜까지 온전히 관측되는 가장 이른 판독일을 계산한다.
+- 관측 기간. `--daily-installs`를 주면 등록 기간(모든 요일이 같은 횟수로 들어가도록
+  주 단위로 올림)과, 등록된 모든 설치가 시험 날짜까지 온전히 관측되는 가장 이른 판독일을
+  계산한다.
 - 결정적 그룹 배정. `@idlekit/core`의 `assignExperimentGroup(userId, experimentId, groups)`는
   가명 id를 FNV-1a로 해시하므로 서버 없이도 게임과 분석이 같은 그룹을 쓴다.
 
-예제는 D1 40% → 45%를 검출하려면 그룹당 1,534명이 필요하다고 답한다. 그룹마다
-`variant`를 단 별도 코호트로 내보내고 판독일 이후 `compare`로 읽는다. 지표와 판독일은
+예제는 D1 40% → 45%를 검출하려면 그룹당 1,534명이 필요하다고 답한다. 하루 400명이면
+8일이므로 등록 기간은 14일이다. 그룹마다 `variant`를 단 별도 코호트로 내보내고 판독일
+이후 `compare --baseline <대조군 코호트> --alpha <adjustedAlpha>`로 읽어 처리군이 여럿일 때도
+계획한 비교당 수준을 지킨다. 계획의 권고 사항에 값이 채워진 명령이 나온다. 지표와 판독일은
 출시 전에 고정하고 힌트를 보고 일찍 멈추지 않는다.
 
 ## 모니터링
 
 [`monitor.sh`](../examples/telemetry/monitor.sh)는 export를 검증하고 `--fail-on-drift`로
 `drift`를 실행해 시각이 붙은 보고서를 남긴다. 드리프트가 없으면 0, 있으면 2로 끝나고
-다른 실패는 그대로 전달한다. crontab 예시는 다음과 같다.
+다른 실패는 그대로 전달한다. 비교할 날짜가 없는 실행도 0으로 끝나지만 스크립트는
+"within threshold" 대신 아무것도 검사하지 않았다고 알린다. crontab 예시는 다음과 같다.
 
 ```sh
 0 9 * * 1 cd /srv/my-game && COHORTS=exports/cohorts.csv SCENARIO=scenarios/live.json ./examples/telemetry/monitor.sh
@@ -249,8 +272,9 @@ idk telemetry experiment control=examples/tutorials/11-my-game-v1.json fast-star
 ## 배치용 core API
 
 `@idlekit/core`는 루프를 직접 쓸 수 있도록 `validateCohortBatch`, `observeCohortBatch`,
-`compareCohorts`, `twoProportionSignificance`, `detectRetentionDrift`,
-`planScenarioRetentionUpdate`, `planRetentionExperiment`, `assignExperimentGroup`을
+`compareCohorts`, `twoProportionSignificance`, `detectBatchRetentionDrift`(여러 코호트에
+Holm 보정), `detectRetentionDrift`(코호트 하나), `planScenarioRetentionUpdate`,
+`planRetentionExperiment`, `assignExperimentGroup`(그룹 id는 비어 있지 않고 서로 달라야 한다)을
 내보낸다. [`telemetry-loop-sdk.ts`](../examples/telemetry/telemetry-loop-sdk.ts)는 가상
 코호트로 이 함수들을 실행한다.
 

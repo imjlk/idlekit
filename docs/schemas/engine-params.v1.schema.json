@@ -193,7 +193,8 @@
           "$ref": "#/$defs/numberText"
         },
         "incomePerSec": {
-          "$ref": "#/$defs/numberText"
+          "$ref": "#/$defs/numberText",
+          "description": "Income per second at prestige multiplier 1. Runtimes multiply it by the live prestige multiplier."
         }
       }
     },
@@ -398,6 +399,28 @@
             "$ref": "#/$defs/levelRow"
           }
         }
+      }
+    },
+    "scenarioSections": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ScenarioV1 sections the engine document has no field for. Engines may ignore them; `idk import scenario` restores them.",
+      "properties": {
+        "meta": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "description": { "type": "string" },
+            "tags": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "engine": { "type": "object" },
+        "design": { "type": "object" },
+        "constraints": { "type": "object" },
+        "analysis": { "type": "object" },
+        "monetization": { "type": "object" },
+        "sim": { "type": "object" },
+        "outputs": { "type": "object" }
       }
     },
     "notes": {
