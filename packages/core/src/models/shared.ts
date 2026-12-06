@@ -7,13 +7,24 @@ import { zodStandardSchema } from "../scenario/validate";
  * Helpers shared by the built-in models. Not exported from the package barrel.
  */
 
-const DECIMAL = /^[+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+// The runtime trims before it matches. The padding is in the pattern too, so the published JSON Schema accepts what parse accepts.
+const DECIMAL = /^\s*[+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/;
 
-/** A non-negative decimal or scientific amount, kept as a string so a big-number engine reads it exactly. */
+/** A non-negative decimal or scientific amount, kept as a string so a big-number engine does not read it through a Number. */
 export const nonNegativeAmount = z
   .string()
   .trim()
   .regex(DECIMAL, "must be a non-negative decimal or scientific amount, for example '12' or '1.5e30'");
+
+/** Whether a `nonNegativeAmount` string is above zero, read from its digits so `"1e-400"` counts as positive. */
+export function isPositiveAmountText(value: string): boolean {
+  return /[1-9]/.test(value.trim().split(/[eE]/)[0]!);
+}
+
+/** A `nonNegativeAmount` above zero. The Number engine reads a value below its range as 0; see `positiveAmountOf`. */
+export function positiveAmount(label: string) {
+  return nonNegativeAmount.refine(isPositiveAmountText, `${label} must be > 0`);
+}
 
 /** A positive finite number such as a growth factor. */
 export const growthFactor = z.number().finite().min(1);
@@ -24,9 +35,12 @@ export const modelKey = z
   .regex(/^[a-z][a-z0-9_-]{0,47}$/, "must start with a lowercase letter and use only a-z, 0-9, '_' or '-'");
 
 export class BuiltinModelRangeError extends RangeError {
-  constructor(modelId: string, label: string) {
+  /** `bound: "min"` reports a positive amount that the engine rounds to 0. */
+  constructor(modelId: string, label: string, bound: "max" | "min" = "max") {
     super(
-      `${modelId} ${label} exceeds the selected engine's finite range. Use a big-number engine such as breakInfinity, or reduce the inputs.`,
+      bound === "max"
+        ? `${modelId} ${label} exceeds the selected engine's finite range. Use a big-number engine such as breakInfinity, or reduce the inputs.`
+        : `${modelId} ${label} is positive but the selected engine reads it as 0. Use a big-number engine such as breakInfinity, or raise the value.`,
     );
     this.name = "BuiltinModelRangeError";
   }
@@ -40,6 +54,14 @@ export function finiteAmount<N>(E: Engine<N>, value: N, modelId: string, label: 
 /** Parse a validated amount string in the engine. */
 export function amountOf<N>(E: Engine<N>, raw: string, modelId: string, label: string): N {
   return finiteAmount(E, E.from(raw), modelId, label);
+}
+
+/** Parse a `positiveAmount` string, refusing one the engine rounds to 0 (the Number engine below about 5e-324). */
+export function positiveAmountOf<N>(E: Engine<N>, raw: string, modelId: string, label: string): N {
+  const value = amountOf(E, raw, modelId, label);
+  // `cmp` treats anything within its epsilon as equal to 0, so read exact zero from the log instead.
+  if (E.absLog10(value) === Number.NEGATIVE_INFINITY) throw new BuiltinModelRangeError(modelId, label, "min");
+  return value;
 }
 
 /**
@@ -73,6 +95,17 @@ function geometricFactors<N>(E: Engine<N>, growth: number, count: number): { pow
   return { power, sum };
 }
 
+/**
+ * 1 + g + ... + g^(n-1) as a Number, possibly Infinity. When g^n is close to 1, `g^n - 1` cancels and loses about
+ * log2(1 / (n ln g)) bits, so below `n ln g = 1/8` the sum is read from expm1 and log1p instead.
+ */
+function geometricSumNumber(growth: number, count: number): number {
+  if (count === 1) return 1;
+  const step = growth - 1;
+  const exponent = count * Math.log1p(step);
+  return exponent < 0.125 ? Math.expm1(exponent) / step : (Math.pow(growth, count) - 1) / step;
+}
+
 /** growth^start in the engine. */
 export function geometricPower<N>(E: Engine<N>, growth: number, start: number): N {
   if (start <= 0) return E.from(1);
@@ -87,7 +120,7 @@ export function geometricPower<N>(E: Engine<N>, growth: number, start: number): 
 export function geometricSeries<N>(E: Engine<N>, base: N, growth: number, start: number, count: number): N {
   if (count <= 0) return E.zero();
   if (growth === 1) return E.mul(base, count);
-  const sumNumber = (Math.pow(growth, count) - 1) / (growth - 1);
+  const sumNumber = geometricSumNumber(growth, count);
   const sumFactor = Number.isFinite(sumNumber) ? E.from(sumNumber) : geometricFactors(E, growth, count).sum;
   const direct = E.mulN(E.mulN(base, geometricPower(E, growth, start)), sumFactor);
   const logBase = E.absLog10(base);
@@ -152,7 +185,7 @@ export type SoftCapSpec = Readonly<{
 
 export const softCapSchema = z.object({
   kind: z.enum(["pow", "sqrt", "log"]).default("pow"),
-  startsAt: nonNegativeAmount.refine((value) => Number(value) > 0, "softCap.startsAt must be > 0"),
+  startsAt: positiveAmount("softCap.startsAt"),
   strength: z.number().finite().positive().max(1).optional(),
 });
 
@@ -172,7 +205,10 @@ export function applySoftCap<N>(E: Engine<N>, raw: N, cap: SoftCapSpec | undefin
     return E.mul(startsAt, 1 + strength * ratioLog10 * Math.LN10);
   }
   const exponent = cap.kind === "sqrt" ? 0.5 : (cap.strength ?? 0.5);
-  return E.mulN(startsAt, pow10(E, exponent * ratioLog10));
+  const direct = E.mulN(startsAt, pow10(E, exponent * ratioLog10));
+  if (E.isFinite(direct)) return direct;
+  // (x/S)^strength can leave a Number engine's range while S * (x/S)^strength fits, so add the logs instead.
+  return pow10(E, E.absLog10(startsAt) + exponent * ratioLog10);
 }
 
 /** A Standard Schema that reads a missing params or vars object as `{}`, the way `create` does. */

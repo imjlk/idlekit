@@ -28,8 +28,9 @@ export function createModelRegistry(
     get(id, version) {
       return map.get(`${id}@${version}`);
     },
+    /** One entry per `id@version`, as `get` resolves it: a later factory replaces an earlier one in place. */
     list() {
-      return factories.map((f) => ({ id: f.id, version: f.version }));
+      return Array.from(map.values(), (f) => ({ id: f.id, version: f.version }));
     },
   };
 }

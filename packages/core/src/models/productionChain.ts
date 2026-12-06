@@ -10,6 +10,7 @@ import {
   finiteAmount,
   geometricSeries,
   growthFactor,
+  isPositiveAmountText,
   modelKey,
   nonNegativeAmount,
   optionalObjectSchema,
@@ -106,7 +107,8 @@ type RecipeShape = Readonly<{ id: string; inputs: Readonly<Record<string, string
 
 /**
  * Producers before consumers, ties in declared order. A resource cycle (`primary` excluded) is rejected,
- * because a continuous chain with a loop has no single processing order.
+ * because a continuous chain with a loop has no single processing order. An input of exactly zero consumes
+ * nothing, so it adds no producer edge.
  */
 export function recipeOrder<R extends RecipeShape>(recipes: readonly R[]): R[] {
   const producers = new Map<string, number[]>();
@@ -118,25 +120,42 @@ export function recipeOrder<R extends RecipeShape>(recipes: readonly R[]): R[] {
   });
   const deps = recipes.map((recipe, index) => {
     const out = new Set<number>();
-    for (const key of Object.keys(recipe.inputs)) {
-      if (key === PRIMARY) continue;
+    for (const [key, amount] of Object.entries(recipe.inputs)) {
+      // Read zero from the digits: "1e-400" is positive on a big-number engine even though Number reads it as 0.
+      if (key === PRIMARY || !isPositiveAmountText(amount)) continue;
       for (const producer of producers.get(key) ?? []) if (producer !== index) out.add(producer);
       if ((producers.get(key) ?? []).includes(index)) throw new Error(`recipe '${recipe.id}' consumes its own output '${key}'`);
     }
-    return out;
+    return [...out].sort((a, b) => a - b);
   });
   const order: R[] = [];
   const state = new Array<0 | 1 | 2>(recipes.length).fill(0);
-  const visit = (index: number, path: string[]): void => {
-    if (state[index] === 2) return;
-    const recipe = recipes[index]!;
-    if (state[index] === 1) throw new Error(`recipe cycle: ${[...path, recipe.id].join(" -> ")}`);
+  // Depth-first with an explicit stack, so a long chain declared consumer-first cannot exhaust the call stack.
+  const stack: { index: number; next: number }[] = [];
+  const enter = (index: number): void => {
     state[index] = 1;
-    for (const dep of [...deps[index]!].sort((a, b) => a - b)) visit(dep, [...path, recipe.id]);
-    state[index] = 2;
-    order.push(recipe);
+    stack.push({ index, next: 0 });
   };
-  recipes.forEach((_recipe, index) => visit(index, []));
+  for (let root = 0; root < recipes.length; root++) {
+    if (state[root] !== 0) continue;
+    enter(root);
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1]!;
+      const pending = deps[frame.index]!;
+      if (frame.next < pending.length) {
+        const dep = pending[frame.next++]!;
+        if (state[dep] === 2) continue;
+        if (state[dep] === 1) {
+          throw new Error(`recipe cycle: ${[...stack.map((entry) => recipes[entry.index]!.id), recipes[dep]!.id].join(" -> ")}`);
+        }
+        enter(dep);
+        continue;
+      }
+      stack.pop();
+      state[frame.index] = 2;
+      order.push(recipes[frame.index]!);
+    }
+  }
   return order;
 }
 
@@ -301,6 +320,16 @@ export function analyzeProductionChain(
   levels: Readonly<Record<string, number>> = {},
 ): ProductionChainAnalysis {
   const p = productionChainParamsSchema.parse(params);
+  for (const recipe of p.recipes) {
+    for (const [side, amounts] of [["input", recipe.inputs], ["output", recipe.outputs]] as const) {
+      for (const [key, raw] of Object.entries(amounts)) {
+        // A non-finite rate turns every marginal value into NaN, and the bottleneck would be an arbitrary recipe.
+        if (!Number.isFinite(Number(raw))) {
+          throw new RangeError(`${PRODUCTION_CHAIN_MODEL_ID} ${recipe.id} ${side} ${key} (${raw}) exceeds the Number range that analyzeProductionChain reads amounts in.`);
+        }
+      }
+    }
+  }
   const order = recipeOrder(p.recipes);
   const flow = steadyFlow(p, order, levels);
   const depths = depthsOf(order);

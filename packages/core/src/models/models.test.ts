@@ -32,7 +32,9 @@ import {
   PRESTIGE_RESET_ACTION_ID,
   type ExponentialParamsInput,
   type ProductionChainParamsInput,
+  BuiltinModelRangeError,
 } from "./index";
+import { applySoftCap, geometricSeries } from "./shared";
 
 const tutorialDir = resolve(import.meta.dir, "../../../../examples/tutorials");
 const tutorial = (name: string): ScenarioV1 => JSON.parse(readFileSync(resolve(tutorialDir, name), "utf8")) as ScenarioV1;
@@ -646,5 +648,154 @@ describe("analysis correctness follow-ups", () => {
     expect(model.netWorth!(ctx, state).amount).toBe(5);
     const buy = model.actions(ctx, state).find((action) => action.id === "buy.mine")!;
     expect(buy.canApply(ctx, state)).toBe(false);
+  });
+});
+
+describe("review leftovers from #259", () => {
+  const E = createNumberEngine();
+  const B = createBreakInfinityEngine();
+
+  it("accepts a positive amount below the Number range and refuses it only on the Number engine", () => {
+    const exchange = { id: "sell", from: "gem", to: "primary", rate: 1, lot: "1e-1000" };
+    const multi = { primary: { idleIncome: "0" }, currencies: [{ id: "gem", initial: "1" }], generators: [{ id: "mine" }], exchanges: [exchange] };
+    expect(multiCurrencyParamsSchema.safeParse(multi).success).toBe(true);
+    expect(prestigeParamsSchema.safeParse({ prestige: { requirement: "1e-400" } }).success).toBe(true);
+    expect(exponentialParamsSchema.safeParse({ softCap: { startsAt: "1e-400" } }).success).toBe(true);
+    for (const zero of ["0", "0.0", "+0e5", ".0", "0.", " 0 "]) {
+      expect(multiCurrencyParamsSchema.safeParse({ ...multi, exchanges: [{ ...exchange, lot: zero }] }).success).toBe(false);
+      expect(prestigeParamsSchema.safeParse({ prestige: { requirement: zero } }).success).toBe(false);
+      expect(exponentialParamsSchema.safeParse({ softCap: { startsAt: zero } }).success).toBe(false);
+    }
+
+    // break_infinity reads the amounts exactly.
+    type MV = { levels?: Record<string, number>; balances?: Record<string, string> };
+    const model = createMultiCurrencyModel<any, "C">(multi);
+    const bctx = ctxFor<any, MV>(B);
+    const bstate = { ...stateFor<MV>({}), wallet: { money: { unit: { code: "C" }, amount: B.zero() }, bucket: B.zero() } } as SimState<any, "C", MV>;
+    const sell = model.actions(bctx, bstate).find((action) => action.id === "exchange.sell")!;
+    expect(B.toString(sell.apply(bctx, bstate).wallet.money.amount)).toBe(B.toString(B.from("1e-1000")));
+    const rules = prestigeParamsSchema.parse({ prestige: { requirement: "1e-400" } }).prestige;
+    expect(B.toString(prestigePointsFor(B, rules, B.from("4e-400")))).toBe("2");
+    // `cmp` reads a zero measure as equal to a requirement below its epsilon; zero still grants nothing.
+    expect(B.toString(prestigePointsFor(B, rules, B.zero()))).toBe("0");
+
+    // The Number engine reads them as 0, so it refuses them instead of dividing by zero or trading nothing.
+    expect(() => model.actions(ctxFor<number, MV>(E), stateFor<MV>({}))).toThrow(BuiltinModelRangeError);
+    expect(() => prestigePointsFor(E, rules, 1)).toThrow(BuiltinModelRangeError);
+    const capped = createExponentialModel<number, "C">({ softCap: { startsAt: "1e-400" } });
+    expect(() => capped.income(ctxFor(E), stateFor({ level: 1 }))).toThrow(BuiltinModelRangeError);
+  });
+
+  it("floors prestige points within rounding error only, not within a fixed 1e-9", () => {
+    const rules = (formula: object) => prestigeParamsSchema.parse({ prestige: { requirement: "1e6", formula } }).prestige;
+    // The documented formula gives floor(0.9999999995) = 0 at the requirement.
+    expect(prestigePointsFor(E, rules({ kind: "log10", scale: 0.9999999995 }), 1e6)).toBe(0);
+    expect(prestigePointsFor(E, rules({ kind: "root", scale: 0.9999999995 }), 1e6)).toBe(0);
+    // A ratio read through log10 still lands on the exact integer.
+    const far = prestigeParamsSchema.parse({ prestige: { requirement: "9e299", formula: { kind: "root", scale: 3, exponent: 1 } } }).prestige;
+    expect(prestigePointsFor(E, far, 9e299 * 5)).toBe(15);
+    const huge = prestigeParamsSchema.parse({ prestige: { requirement: "1e1000000", formula: { kind: "root", scale: 1, exponent: 1 } } }).prestige;
+    expect(B.toString(prestigePointsFor(B, huge, B.from("5e1000000")))).toBe("5");
+  });
+
+  it("computes a log10 gain past the Number range in log10 space", () => {
+    const rules = prestigeParamsSchema.parse({ prestige: { requirement: "1", formula: { kind: "log10", scale: 1e305 } } }).prestige;
+    const gained = prestigePointsFor(B, rules, B.from("1e10000"));
+    expect(B.isFinite(gained)).toBe(true);
+    expect(B.absLog10(gained)).toBeCloseTo(305 + Math.log10(10001), 9);
+  });
+
+  it("ignores a zero-amount input when it orders recipes", () => {
+    const parsed = productionChainParamsSchema.safeParse({
+      resources: [{ id: "ore" }],
+      recipes: [
+        { id: "sell", inputs: { ore: "0.0e3" }, outputs: { primary: "1" } },
+        { id: "mine", inputs: { ore: "0" }, outputs: { ore: "1" } },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+    // A zero input adds no producer edge, so declared order stands.
+    expect(recipeOrder(parsed.data!.recipes).map((recipe) => recipe.id)).toEqual(["sell", "mine"]);
+    // A positive input below the Number range still consumes the resource.
+    expect(() => recipeOrder([{ id: "mine", inputs: { ore: "1e-400" }, outputs: { ore: "1" } }])).toThrow("consumes its own output");
+    const tiny = recipeOrder([
+      { id: "sell", inputs: { ore: "1e-400" }, outputs: { primary: "1" } },
+      { id: "mine", inputs: {}, outputs: { ore: "1" } },
+    ]);
+    expect(tiny.map((recipe) => recipe.id)).toEqual(["mine", "sell"]);
+  });
+
+  it("orders a long consumer-first chain without recursion", () => {
+    const length = 50_000;
+    const recipes = Array.from({ length }, (_, index) => ({
+      id: `r${index}`,
+      inputs: (index < length - 1 ? { [`k${index + 1}`]: "1" } : {}) as Record<string, string>,
+      outputs: { [`k${index}`]: "1" } as Record<string, string>,
+    }));
+    const order = recipeOrder(recipes);
+    expect(order[0]!.id).toBe(`r${length - 1}`);
+    expect(order[length - 1]!.id).toBe("r0");
+    const cycle: { id: string; inputs: Record<string, string>; outputs: Record<string, string> }[] = [
+      { id: "a", inputs: { bar: "1" }, outputs: { ore: "1" } },
+      { id: "b", inputs: { ore: "1" }, outputs: { bar: "1" } },
+    ];
+    expect(() => recipeOrder(cycle)).toThrow("recipe cycle: a -> b -> a");
+  });
+
+  it("refuses an amount the Number-domain chain analysis cannot hold", () => {
+    const chain: ProductionChainParamsInput = {
+      resources: [{ id: "ore", valueInPrimary: 1 }],
+      recipes: [
+        { id: "mine", outputs: { ore: "1e309" } },
+        { id: "sell", inputs: { ore: "1" }, outputs: { primary: "1" } },
+      ],
+    };
+    expect(() => analyzeProductionChain(chain, { mine: 1, sell: 1 })).toThrow("mine output ore");
+  });
+
+  it("keeps a representable soft-capped income when the intermediate power overflows", () => {
+    expect(Math.log10(applySoftCap(E, 1e200, { kind: "pow", startsAt: "1e-200", strength: 1 }, 1e-200))).toBeCloseTo(200, 9);
+    expect(Math.log10(applySoftCap(E, 1e200, { kind: "pow", startsAt: "1e-200", strength: 0.75 }, 1e-200))).toBeCloseTo(100, 9);
+  });
+
+  it("sums a geometric series without cancellation when growth is close to 1", () => {
+    // sum_{i<n} g^i = sum_{k>=1} C(n, k) h^(k-1) with h = g - 1, which has no cancellation for small h.
+    const exact = (growth: number, count: number) => {
+      const h = growth - 1;
+      let total = 0;
+      let term = count;
+      for (let k = 1; k <= count && term !== 0; k++) {
+        total += term;
+        term = (term * (count - k) * h) / (k + 1);
+      }
+      return total;
+    };
+    for (const [growth, count] of [[1.000000001, 10], [1.000000000001, 2], [1.000000000001, 100]] as const) {
+      const got = geometricSeries(E, 1, growth, 0, count);
+      expect(Math.abs(got - exact(growth, count)) / exact(growth, count)).toBeLessThan(1e-14);
+    }
+    // A single level is the base price exactly.
+    expect(geometricSeries(E, 10, 1.000000001, 5, 1)).toBe(10 * Math.pow(1.000000001, 5));
+    expect(geometricSeries(E, 10, 1.15, 3, 1)).toBe(10 * Math.pow(1.15, 3));
+  });
+
+  it("lists each model id@version once when a later factory replaces it", () => {
+    const factories = builtinModelFactories();
+    const replacement = { ...factories[1]! };
+    const reg = createModelRegistry([...factories, replacement]);
+    expect(reg.list().map((entry) => `${entry.id}@${entry.version}`)).toEqual(factories.map((factory) => `${factory.id}@${factory.version}`));
+    expect(reg.get(replacement.id, replacement.version)).toBe(replacement);
+  });
+
+  it("publishes an amount pattern that accepts the padding the runtime trims", () => {
+    const pattern = new RegExp((builtinModelParamsJsonSchemas().exponential as any).properties.costBase.pattern, "u");
+    for (const value of [" 1", "1 ", "\t1.5e3\n"]) {
+      expect(pattern.test(value)).toBe(true);
+      expect(exponentialParamsSchema.safeParse({ costBase: value }).success).toBe(true);
+    }
+    for (const value of [" -1", "1 2", " ", ""]) {
+      expect(pattern.test(value)).toBe(false);
+      expect(exponentialParamsSchema.safeParse({ costBase: value }).success).toBe(false);
+    }
   });
 });

@@ -31,8 +31,8 @@ The [`exponential`](./exponential.md) generator plus a first-class reset. A rese
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `requirement` | `"1e6"` | Net worth at which a reset first grants points. Must be `> 0` |
-| `formula` | `{ "kind": "root", "scale": 1, "exponent": 0.5 }` | `root`: `floor(scale * (worth / requirement)^exponent)`, exponent in `(0, 1]`. `log10`: `floor(scale * (log10(worth / requirement) + 1))` |
+| `requirement` | `"1e6"` | Net worth below which a reset grants no points. At the requirement both formulas give `floor(scale)`, so with the default `scale: 1` it is where a reset first grants a point; with `scale < 1` the first point comes later. Must be `> 0` |
+| `formula` | `{ "kind": "root", "scale": 1, "exponent": 0.5 }` | `root`: `floor(scale * (worth / requirement)^exponent)`, exponent in `(0, 1]`. `log10`: `floor(scale * (log10(worth / requirement) + 1))`. The floor allows only the rounding error of the log10 reads, so a value just below an integer still floors down |
 | `multiplierPerPoint` | `0.1` | Multiplier per total point |
 | `multiplierMode` | `"additive"` | `additive`: `1 + perPoint * points`. `compound`: `(1 + perPoint)^points` |
 | `minRunSec` | `0` | A run must last this long before the reset is offered. `constraints.minPrestigeIntervalSec` still applies on top |
