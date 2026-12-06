@@ -41,12 +41,14 @@ function parseActive(value: unknown, strict: boolean): boolean {
   if (value === undefined) return true;
   if (typeof value === "boolean") return value;
   if (typeof value === "number" && (value === 0 || value === 1)) return value === 1;
-  if (typeof value === "string") {
-    if (/^(1|true|yes|y)$/i.test(value)) return true;
-    if (/^(0|false|no|n)$/i.test(value)) return false;
+  // A quoted CSV cell keeps its spaces, so typed tokens are matched trimmed.
+  const token = typeof value === "string" ? value.trim() : undefined;
+  if (token !== undefined) {
+    if (/^(1|true|yes|y)$/i.test(token)) return true;
+    if (/^(0|false|no|n)$/i.test(token)) return false;
   }
   if (strict) throw usageError("Observed cohort active must be true/false, yes/no, or 1/0");
-  return typeof value === "string" ? /^(1|true|yes|y)$/i.test(value) : Boolean(value);
+  return token !== undefined ? false : Boolean(value);
 }
 
 export function parseCsvTelemetry(raw: string, strictCohort = false): TelemetryRow[] {

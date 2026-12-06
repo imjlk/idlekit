@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  assignExperimentGroup, compareCohorts, detectRetentionDrift, observeCohort, observeCohortBatch,
+  assignExperimentGroup, compareCohorts, detectBatchRetentionDrift, detectRetentionDrift, observeCohort, observeCohortBatch,
   planRetentionExperiment, planScenarioRetentionUpdate, standardNormalCdf, standardNormalQuantile,
   twoProportionSignificance, validateCohortBatch, type CohortActivityRow, type ScenarioV1,
 } from "../index";
@@ -112,7 +112,7 @@ test("experiment plans size groups, derive the effect from variant assumptions a
   expect(derived.minimumDetectableEffectPercentagePoints).toBeCloseTo(3);
   expect(derived.adjustedAlpha).toBeCloseTo(0.025);
   expect(derived.groups.map(group => group.role)).toEqual(["control", "treatment", "treatment"]);
-  expect(derived.observationWindow.enrollmentDays).toBe(Math.max(7, Math.ceil(derived.totalUsers / 500)));
+  expect(derived.observationWindow.enrollmentDays).toBe(7 * Math.ceil(Math.ceil(derived.totalUsers / 500) / 7));
   expect(derived.observationWindow.earliestReadoutDay).toBe(derived.observationWindow.enrollmentDays! + 8);
   expect(() => planRetentionExperiment({ groups: [{ id: "a", retention: 0.2 }, { id: "b", retention: 0.2 }], retentionDay: 7 })).toThrow("minimumDetectableEffect");
   expect(() => planRetentionExperiment({ groups: [{ id: "a" }], retentionDay: 7, baselineRate: 0.2, minimumDetectableEffectPercentagePoints: 1 })).toThrow();
@@ -166,4 +166,114 @@ test("experiment sizing preserves signed effects and budgets for the hardest tre
   expect(plan([0.99, 0.98], 5).targetRate).toBeCloseTo(0.94);
   expect(plan([0.01, 0.02], 5).targetRate).toBeCloseTo(0.06);
   expect(() => plan([0.5, 0.6], 90)).toThrow("outside [0, 1]");
+});
+
+/** Deterministic uniform draws for null-hypothesis cohorts. */
+function mulberry(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("batch drift applies a Holm family-wise correction over cohorts and days", () => {
+  // Three cohorts each about 2.25 standard errors below a D7 assumption: p ≈ 0.024 per test.
+  const assumptions = { d1: 0.4, d7: 0.18 };
+  const cohorts = ["a", "b", "c"].map(prefix => ({ observation: observeCohort(cohortRows(300, { 1: 120, 7: 39 }, prefix), 7), assumptions }));
+  const batch = detectBatchRetentionDrift(cohorts, { thresholdPercentagePoints: 5 });
+  expect(batch.correction).toBe("holm");
+  expect(batch.alpha).toBe(0.05);
+  expect(batch.comparisons).toBe(6);
+  for (const report of batch.reports) {
+    const d7 = report.findings.find(finding => finding.day === 7)!;
+    expect(d7.pValue).toBeGreaterThan(0.02);
+    expect(d7.pValue).toBeLessThan(0.03);
+    expect(d7.assumptionOutsideInterval).toBe(true);
+    expect(d7.significant).toBe(false);
+    expect(d7.drift).toBe(false);
+    expect(report.status).toBe("within-threshold");
+  }
+  // The smallest p-value is tested at alpha / m.
+  expect(Math.min(...batch.reports.flatMap(report => report.findings.map(finding => finding.adjustedAlpha)))).toBeCloseTo(0.05 / 6, 12);
+  // One cohort alone is a family of two days, so the same deviation drifts.
+  const single = detectRetentionDrift(cohorts[0]!.observation, assumptions, { thresholdPercentagePoints: 5 });
+  expect(single.comparisons).toBe(2);
+  expect(single.findings.find(finding => finding.day === 7)).toMatchObject({ significant: true, drift: true, adjustedAlpha: 0.05 / 2 });
+  expect(() => detectBatchRetentionDrift(cohorts, { alpha: 1 })).toThrow("alpha");
+});
+
+test("drift p-values come from an exact binomial test, so tiny cohorts cannot alert on noise", () => {
+  // One install that returned on D1 against a 10% assumption: an exact two-sided p of 0.1, not z = 3.
+  const one = detectRetentionDrift(observeCohort(cohortRows(1, { 1: 1 }), 1), { d1: 0.1 });
+  expect(one.findings[0]!.pValue).toBeCloseTo(0.1, 12);
+  expect(one.findings[0]).toMatchObject({ significant: false, drift: false });
+  // Exact two-sided (minimum-likelihood) p-values, computed independently with rational arithmetic.
+  const week = detectRetentionDrift(observeCohort(cohortRows(300, { 1: 96, 7: 39 }), 7), { d1: 0.4, d7: 0.18 });
+  expect(week.findings[0]!.pValue).toBeCloseTo(0.004624326603203097, 12);
+  expect(week.findings[1]!.pValue).toBeCloseTo(0.023941758918467414, 12);
+  expect(detectRetentionDrift(observeCohort(cohortRows(10, { 1: 10 }), 1), { d1: 1 }).findings[0]!.pValue).toBe(1);
+  expect(detectRetentionDrift(observeCohort(cohortRows(10, { 1: 0 }), 1), { d1: 0 }).findings[0]!.pValue).toBe(1);
+  expect(detectRetentionDrift(observeCohort(cohortRows(10, { 1: 1 }), 1), { d1: 0 }).findings[0]!.pValue).toBe(0);
+});
+
+test("batch drift keeps the family-wise false-positive rate near alpha for cohorts that match the assumptions", () => {
+  const random = mulberry(20261206);
+  const assumptions = { d1: 0.4, d7: 0.18 };
+  const runs = 300;
+  let anyDrift = 0;
+  let uncorrected = 0;
+  for (let run = 0; run < runs; run++) {
+    const cohorts = [0, 1, 2].map(index => {
+      const rows: CohortActivityRow[] = [];
+      for (let user = 0; user < 200; user++) {
+        const userId = `r${run}-${index}-${user}`;
+        rows.push({ userId, day: 0 });
+        if (random() < assumptions.d1) rows.push({ userId, day: 1 });
+        if (random() < assumptions.d7) rows.push({ userId, day: 7 });
+      }
+      return { observation: observeCohort(rows, 7), assumptions };
+    });
+    const batch = detectBatchRetentionDrift(cohorts, { thresholdPercentagePoints: 0 });
+    if (batch.reports.some(report => report.status === "drift")) anyDrift += 1;
+    if (batch.reports.some(report => report.findings.some(finding => finding.pValue < 0.05))) uncorrected += 1;
+  }
+  // Six tests at 5% each alert on roughly a quarter of runs; Holm keeps the run-level rate near 5%.
+  expect(uncorrected / runs).toBeGreaterThan(0.15);
+  expect(anyDrift / runs).toBeLessThanOrEqual(0.07);
+});
+
+test("experiment enrollment covers whole weeks and readout advice carries the adjusted alpha", () => {
+  const plan = planRetentionExperiment({ groups: [{ id: "control" }, { id: "treatment" }], retentionDay: 1, baselineRate: 0.4, minimumDetectableEffectPercentagePoints: 5, dailyInstalls: 400 });
+  // 3068 installs at 400 per day take 8 days, rounded up to two whole weeks.
+  expect(plan.observationWindow.enrollmentDays).toBe(14);
+  expect(plan.observationWindow.earliestReadoutDay).toBe(16);
+  expect(planRetentionExperiment({ groups: [{ id: "a" }, { id: "b" }], retentionDay: 1, baselineRate: 0.4, minimumDetectableEffectPercentagePoints: 5, dailyInstalls: 100000 }).observationWindow.enrollmentDays).toBe(7);
+  const three = planRetentionExperiment({ groups: [{ id: "control" }, { id: "b" }, { id: "c" }], retentionDay: 7, baselineRate: 0.2, minimumDetectableEffectPercentagePoints: 3 });
+  expect(three.recommendations.some(item => item.includes("--baseline <control cohort id> --alpha 0.025"))).toBe(true);
+  // A 20 pp effect at baseline 0.8 reaches exactly 1 upward and is still sized.
+  expect(planRetentionExperiment({ groups: [{ id: "a" }, { id: "b" }], retentionDay: 1, baselineRate: 0.8, minimumDetectableEffectPercentagePoints: 20 }).targetRate).toBeCloseTo(0.6);
+});
+
+test("experiment assignment rejects empty and duplicate group ids", () => {
+  expect(() => assignExperimentGroup("p1", "exp", ["control", "control", "treatment"])).toThrow("unique");
+  expect(() => assignExperimentGroup("p1", "exp", ["control", ""])).toThrow("non-empty");
+  expect(() => assignExperimentGroup("p1", "exp", [])).toThrow();
+});
+
+test("cohort batch validation counts only defined revenue and still observes cohorts with field issues", () => {
+  const mixed = validateCohortBatch({ schemaVersion: 1, cohorts: [
+    { id: "mixed", observedThroughDay: 1, rows: [{ userId: "a", day: 0, iapRevenue: undefined }, { userId: "a", day: 1, iapRevenue: 1 }] },
+  ] });
+  expect(mixed.ok).toBe(false);
+  expect(mixed.ok ? "" : mixed.issues.map(issue => issue.message).join("\n")).toContain("iapRevenue must be on every row");
+  const both = validateCohortBatch({ schemaVersion: 1, cohorts: [
+    { id: "both", observedThroughDay: 1, rows: [{ userId: "a", day: 1, email: "x" }] },
+  ] });
+  const paths = both.ok ? [] : both.issues.map(issue => issue.path);
+  // The unknown field and the missing day-0 install record arrive in one pass.
+  expect(paths).toEqual(expect.arrayContaining(["$.cohorts[0].rows[0].email", "$.cohorts[0]"]));
 });
