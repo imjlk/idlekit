@@ -15,6 +15,7 @@ import {
   growthFactor,
   nonNegativeAmount,
   optionalObjectSchema,
+  quoteBulkSizes,
   softCapSchema,
 } from "./shared";
 
@@ -155,7 +156,7 @@ export function createGeneratorCore(modelId: string, params: ExponentialParams):
         return { unit: ctx.unit, amount: price(ctx.E, levelOf(state), 1) };
       },
       bulk(_ctx, state) {
-        return bulkSizes(remainingLevels(levelOf(state))).map((size) => quote(state, size));
+        return quoteBulkSizes(bulkSizes(remainingLevels(levelOf(state))), (size) => quote(state, size));
       },
       apply(_ctx, state, bulkSize = 1) {
         const vars = (state.vars ?? {}) as Vars & ExponentialVars;

@@ -29,7 +29,7 @@ A wallet currency (`primary`) plus one or more secondary currencies. Each genera
 | --- | --- | --- |
 | `primary.idleIncome` | `"1"` | Wallet income per second with no generator |
 | `primary.cap` | none | The wallet is clamped to this after each tick; the excess can feed an `overflow` rule |
-| `currencies[]` | at least one | `id`, `initial` (`"0"`), `cap`, `valueInPrimary` (`1`, used for net worth and quotes; `0` leaves it out), `idleIncome` (`"0"`) |
+| `currencies[]` | at least one | `id`, `initial` (`"0"`), `cap` (a balance, the initial one included, reads at most the cap), `valueInPrimary` (`1`, used for net worth and quotes; `0` leaves it out), `idleIncome` (`"0"`) |
 | `generators[]` | at least one | `id`, `produces` (`"primary"`), `incomePerLevel` (`"1"`), `costCurrency` (`"primary"`), `costBase` (`"10"`), `costGrowth` (`1.15`), `maxLevel` |
 | `exchanges[]` | `[]` | `id`, `from`, `to`, `rate` (units of `to` per unit of `from`), `fee` in `[0, 1)`, `lot` (`"1"`, amount one manual exchange converts) |
 | `autoConvert[]` | `[]` | `exchange`, `mode` (`overflow` converts what a cap would discard; `surplus` converts everything above `keep`), `keep` (`"0"`) |

@@ -88,9 +88,13 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
 
     // Points committed during the interval, plus the reset the interval ends with. A model whose reset only a
     // policy commits (the built-in prestige model under greedy) would otherwise read 0 points per hour.
+    // A model that lists a prestige action gates the reset there (run length, minimum gain); count the pending
+    // reward only when that action could commit it.
     const E = args.scenario.ctx.E;
     const committed = E.sub(run.end.prestige.points, run.start.prestige.points);
-    const pending = args.scenario.model.prestige?.pointsFrom(args.scenario.ctx, run.end) ?? E.zero();
+    const resetActions = args.scenario.model.actions(args.scenario.ctx, run.end).filter((action) => action.kind === "prestige");
+    const resettable = resetActions.length === 0 || resetActions.some((action) => action.canApply(args.scenario.ctx, run.end));
+    const pending = (resettable ? args.scenario.model.prestige?.pointsFrom(args.scenario.ctx, run.end) : undefined) ?? E.zero();
     const gainedPoints = E.isFinite(pending) && E.cmp(pending, E.zero()) > 0 ? E.add(committed, pending) : committed;
     const pointsPerHour =
       args.scenario.ctx.E.toNumber(gainedPoints) / Math.max(1 / 3600, interval / 3600);

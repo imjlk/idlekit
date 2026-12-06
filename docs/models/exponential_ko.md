@@ -52,15 +52,13 @@ Vars: `level` (기본 `0`).
 
 ## 액션과 마일스톤
 
-- `buy.generator` (kind `buy`): 묶음 크기 1, 10, 25, 100, `maxLevel`에 맞춰 잘린다. 견적마다 소프트캡과 배율을 반영한 정확한 수입 변화가 들어 있다.
+- `buy.generator` (kind `buy`): 묶음 크기 1, 10, 25, 100, `maxLevel`에 맞춰 잘린다. 견적마다 소프트캡과 배율을 반영한 정확한 수입 변화가 들어 있다. Number 엔진에서 가격이나 수입이 유한 범위를 벗어나는 큰 묶음은 run을 중단시키지 않고 목록에서 빠진다. 그런 구매는 어차피 지불할 수 없다. 크기 1의 가격이 범위를 벗어나면 여전히 오류를 던진다.
 - 마일스톤: `exponential.level-10`, `-25`, `-50`, `-100`, `-250`, `-500`, `-1000`, `exponential.max-level`, `exponential.softcap-reached`.
 
 ## 분석 훅
 
-- `growthRate`가 `1`이고 소프트캡이 없으면 `analytic`이 `incomeKind: "linear"`와 생산기 힌트를 보고하므로 exact ETA가 닫힌 해를 쓸 수 있다. 그 밖에는 `costExp`와 소프트캡을 담은 `incomeKind: "custom"`을 보고한다.
-- `stochastic` 블록이 켜져 있으면 `analytic`은 `null`이고 exact ETA는 시뮬레이션한다.
-- 모델에 `evolve`가 없어 guarded advance와 exact ETA가 받아들인다.
-- `exponentialLevelIncrement(E, params, level)`은 표 작성용으로 다음 레벨의 원 증가분을 돌려준다.
+- `growthRate`가 `1`이고 소프트캡이 없으면 `analytic`이 `incomeKind: "linear"`와 생산기 힌트를 보고한다. 그 밖에는 `costExp`와 소프트캡을 담은 `incomeKind: "custom"`을 보고한다. `stochastic` 블록이 켜져 있으면 `analytic`은 `null`이다.
+- 이 모델은 `incomeKind: "constant"`를 보고하지 않고 늘 구매 액션을 내놓으므로 exact ETA도 guarded advance도 적용되지 않는다. guarded advance는 chunk를 거절하고 run은 fixed-step에 머문다. ETA는 analytic 모드에서 `analytic-local`, simulate 모드에서 `fixed-step`으로 돌아간다.
 
 ## 실행해 보기
 

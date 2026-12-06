@@ -2,7 +2,6 @@ import { defineCommand, option } from "../runtime/command";
 import {
   analyzeResetPolicies,
   compileScenario,
-  createNumberEngine,
   noResetBaselineNetWorth,
   ResetPolicyRejected,
   summarizeResetPolicy,
@@ -17,6 +16,7 @@ import { buildOutputMeta } from "../io/outputMeta";
 import { readScenarioFile } from "../io/readScenario";
 import { writeOutput } from "../io/writeOutput";
 import { formatNumber } from "../lib/designStudy";
+import { resolveEffectiveEngine } from "../lib/runConfiguration";
 
 function parseRange(input: string): { from: number; to: number } {
   const m = input.match(/^(\d+(?:\.\d+)?)\.\.(\d+(?:\.\d+)?)$/);
@@ -94,22 +94,26 @@ export default defineCommand({
     "absolute-tolerance": option(z.string().default("0"), { description: "Absolute tolerance between windows" }),
     plateau: option(z.coerce.number().min(0).max(0.99).default(0.05), { description: "Timing window tolerance" }),
     "skip-baseline": option(z.coerce.boolean().default(false), { description: "Skip the no-reset baseline run (ROI is then null)" }),
+    engine: option(z.string().min(1).optional(), {
+      description: "Execution engine. Default number. scenario.engine is metadata. breakInfinity is explicit. breakEternity is unsupported.",
+    }),
     out: option(z.string().optional(), { description: "Output path" }),
     format: option(z.enum(["json", "md"]).default("json"), { description: "Output format" }),
   },
   async handler({ flags, positional }) {
     const scenarioPath = positional[0];
     if (!scenarioPath) {
-      throw usageError("Usage: idk reset-policy <scenario> [--scan 300..1800] [--step 300] [--horizon 7200]");
+      throw usageError("Usage: idk reset-policy <scenario> [--scan 300..1800] [--step 300] [--horizon 7200] [--engine id]");
     }
     const input = await readScenarioFile(scenarioPath);
     const loaded = await loadRegistriesFromFlags(flags);
     const valid = validateScenarioV1(input, loaded.modelRegistry, loaded.strategyRegistry);
     if (!valid.ok || !valid.scenario) throw scenarioInvalidError(valid.issues);
     const scenario = valid.scenario;
+    const engine = resolveEffectiveEngine({ requested: flags.engine });
     const createScenario = () =>
-      compileScenario<number, string, Record<string, unknown>>({
-        E: createNumberEngine(),
+      compileScenario<unknown, string, Record<string, unknown>>({
+        E: engine.engine,
         scenario,
         registry: loaded.modelRegistry,
         strategyRegistry: loaded.strategyRegistry,
@@ -149,7 +153,7 @@ export default defineCommand({
       format: flags.format,
       outPath: flags.out,
       data: flags.format === "md" ? renderResetPolicyMarkdown(scenarioPath, output) : output,
-      meta: buildOutputMeta({ command: "reset-policy", scenarioPath, scenario: valid.scenario }),
+      meta: buildOutputMeta({ command: "reset-policy", scenarioPath, scenario: valid.scenario, effectiveEngine: engine.effectiveId }),
     });
   },
 });

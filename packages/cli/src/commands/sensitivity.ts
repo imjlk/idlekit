@@ -14,6 +14,7 @@ import { scenarioInvalidError, usageError } from "../errors";
 import { buildOutputMeta } from "../io/outputMeta";
 import { readScenarioFile } from "../io/readScenario";
 import { writeOutput } from "../io/writeOutput";
+import { resolveEffectiveEngine } from "../lib/runConfiguration";
 import {
   assertDesignParameterPaths,
   createDesignEvaluator,
@@ -139,13 +140,16 @@ export default defineCommand({
     levels: option(z.coerce.number().int().optional(), { description: "Morris grid levels (even, >= 4)" }),
     bootstrap: option(z.coerce.number().int().min(0).default(200), { description: "Sobol bootstrap resamples" }),
     seed: option(z.coerce.number().int().default(1), { description: "Design seed (also the simulation seed)" }),
+    engine: option(z.string().min(1).optional(), {
+      description: "Execution engine. Default number. scenario.engine is metadata. breakInfinity is explicit. breakEternity is unsupported.",
+    }),
     out: option(z.string().optional(), { description: "Output path" }),
     format: option(z.enum(["json", "md"]).default("json"), { description: "Output format" }),
   },
   async handler({ flags, positional }) {
     const scenarioPath = positional[0];
     if (!scenarioPath) {
-      throw usageError("Usage: idk sensitivity <scenario> --spec <design.json> [--method morris|sobol] [--max-runs n]");
+      throw usageError("Usage: idk sensitivity <scenario> --spec <design.json> [--method morris|sobol] [--max-runs n] [--engine id]");
     }
     const input = await readScenarioFile(scenarioPath);
     const loaded = await loadRegistriesFromFlags(flags);
@@ -156,12 +160,14 @@ export default defineCommand({
     const parameters = designParameters(spec);
     const k = parameters.length;
     const maxRuns = flags["max-runs"] ?? (flags.method === "morris" ? 10 * (k + 1) : 64 * (k + 2));
+    const engine = resolveEffectiveEngine({ requested: flags.engine });
     const evaluate = createDesignEvaluator({
       scenario: valid.scenario,
       spec,
       modelRegistry: loaded.modelRegistry,
       strategyRegistry: loaded.strategyRegistry,
       seed: flags.seed,
+      engine: engine.engine,
     });
     const cache: DesignEvaluation[] = [];
     const analyze = (evaluator: SensitivityEvaluator): GlobalResult =>
@@ -199,7 +205,7 @@ export default defineCommand({
       format: flags.format,
       outPath: flags.out,
       data: flags.format === "md" ? renderSensitivityMarkdown(scenarioPath, output) : output,
-      meta: buildOutputMeta({ command: "sensitivity", scenarioPath, scenario: valid.scenario, seed: flags.seed }),
+      meta: buildOutputMeta({ command: "sensitivity", scenarioPath, scenario: valid.scenario, seed: flags.seed, effectiveEngine: engine.effectiveId }),
     });
   },
 });

@@ -13,6 +13,7 @@ import { buildOutputMeta } from "../io/outputMeta";
 import { readScenarioFile } from "../io/readScenario";
 import { resolveScenarioOutputs, writeOutput } from "../io/writeOutput";
 import { writeTextFile } from "../runtime/bun";
+import { resolveEffectiveEngine } from "../lib/runConfiguration";
 import {
   assertDesignParameterPaths,
   createDesignEvaluator,
@@ -37,20 +38,6 @@ export type OptimizeOutput = Readonly<{
   firstError: string | null;
   hints: readonly string[];
 }>;
-
-function baselineValues(scenario: unknown, spec: DesignStudySpec): Record<string, number> | null {
-  const out: Record<string, number> = {};
-  for (const parameter of spec.parameters) {
-    let cursor: unknown = scenario;
-    for (const segment of parameter.path.split(".")) {
-      cursor = typeof cursor === "object" && cursor !== null && Object.hasOwn(cursor, segment) ? (cursor as Record<string, unknown>)[segment] : undefined;
-    }
-    const value = typeof cursor === "number" ? cursor : typeof cursor === "string" ? Number(cursor) : Number.NaN;
-    if (!Number.isFinite(value)) return null;
-    out[parameter.path] = value;
-  }
-  return out;
-}
 
 export function optimizeHints(output: Omit<OptimizeOutput, "hints">): string[] {
   const hints: string[] = [];
@@ -134,6 +121,9 @@ export default defineCommand({
     population: option(z.coerce.number().int().optional(), { description: "GA population size" }),
     top: option(z.coerce.number().int().positive().max(50).default(5), { description: "Candidates to report" }),
     seed: option(z.coerce.number().int().default(1), { description: "Search seed (also the simulation seed)" }),
+    engine: option(z.string().min(1).optional(), {
+      description: "Execution engine. Default number. scenario.engine is metadata. breakInfinity is explicit. breakEternity is unsupported.",
+    }),
     "write-best": option(z.string().optional(), { description: "Write the scenario patched with the best values to this path" }),
     out: option(z.string().optional(), { description: "Output path" }),
     format: option(z.enum(["json", "md"]).default("json"), { description: "Output format" }),
@@ -141,7 +131,7 @@ export default defineCommand({
   async handler({ flags, positional }) {
     const scenarioPath = positional[0];
     if (!scenarioPath) {
-      throw usageError("Usage: idk optimize <scenario> --spec <design.json> [--method grid|random|ga] [--max-runs n] [--time-limit sec]");
+      throw usageError("Usage: idk optimize <scenario> --spec <design.json> [--method grid|random|ga] [--max-runs n] [--time-limit sec] [--engine id]");
     }
     const input = await readScenarioFile(scenarioPath);
     const loaded = await loadRegistriesFromFlags(flags);
@@ -152,17 +142,17 @@ export default defineCommand({
     const { scenarioOut: writeBest, reportOut } = await resolveScenarioOutputs(
       flags["write-best"], flags.out, [scenarioPath, flags.spec],
     );
+    const engine = resolveEffectiveEngine({ requested: flags.engine });
     const evaluate = createDesignEvaluator({
       scenario: valid.scenario,
       spec,
       modelRegistry: loaded.modelRegistry,
       strategyRegistry: loaded.strategyRegistry,
       seed: flags.seed,
+      engine: engine.engine,
     });
-    const asWritten = baselineValues(valid.scenario, spec);
-    const baseline: DesignEvaluation = asWritten
-      ? evaluate({})
-      : { score: null, metrics: {}, censoredDraws: 0, error: "a parameter path has no numeric value in the scenario" };
+    // The scenario as written; an omitted parameter reads its model default when the scenario compiles.
+    const baseline: DesignEvaluation = evaluate({});
     const evaluations = new Map<number, DesignEvaluation>();
     let search: ParameterSearchResultV1;
     try {
@@ -205,7 +195,7 @@ export default defineCommand({
       format: flags.format,
       outPath: reportOut,
       data: flags.format === "md" ? renderOptimizeMarkdown(scenarioPath, output) : output,
-      meta: buildOutputMeta({ command: "optimize", scenarioPath, scenario: valid.scenario, seed: flags.seed }),
+      meta: buildOutputMeta({ command: "optimize", scenarioPath, scenario: valid.scenario, seed: flags.seed, effectiveEngine: engine.effectiveId }),
     });
   },
 });

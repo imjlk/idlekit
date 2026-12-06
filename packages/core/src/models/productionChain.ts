@@ -13,6 +13,7 @@ import {
   modelKey,
   nonNegativeAmount,
   optionalObjectSchema,
+  quoteBulkSizes,
 } from "./shared";
 
 export const PRODUCTION_CHAIN_MODEL_ID = "production-chain" as const;
@@ -193,6 +194,12 @@ type Flow = Readonly<{
   produced: Map<string, number>;
   consumed: Map<string, number>;
   primaryPerSec: number;
+  /** Primary from recipe outputs. `evolve` multiplies this term, and only this term, by the prestige multiplier. */
+  primaryOutPerSec: number;
+  /** Primary consumed by recipe inputs. */
+  primaryInPerSec: number;
+  /** Resource surplus times valueInPrimary. */
+  resourceValuePerSec: number;
   valuePerSec: number;
 }>;
 
@@ -202,13 +209,14 @@ function steadyFlow(params: ProductionChainParams, order: readonly Recipe[], lev
   const consumed = new Map<string, number>();
   const rates = new Map<string, number>();
   const limits = new Map<string, ChainLimit>();
-  let primaryPerSec = 0;
+  let primaryOutPerSec = 0;
+  let primaryInPerSec = 0;
   for (const recipe of order) {
     const level = countOf(levels[recipe.id]);
-    const capacity = level / recipe.timeSec;
-    let rate = capacity;
-    let limit: ChainLimit = "capacity";
-    if (level === 0) limit = unlocked(recipe, levels) ? "unbuilt" : "locked";
+    // `evolve` skips a recipe whose gate does not hold, levels or not, so the steady state does too.
+    const open = unlocked(recipe, levels);
+    let rate = open ? level / recipe.timeSec : 0;
+    let limit: ChainLimit = !open ? "locked" : level === 0 ? "unbuilt" : "capacity";
     for (const [key, raw] of Object.entries(recipe.inputs)) {
       const per = Number(raw);
       if (key === PRIMARY || per <= 0) continue;
@@ -222,7 +230,7 @@ function steadyFlow(params: ProductionChainParams, order: readonly Recipe[], lev
     limits.set(recipe.id, limit);
     for (const [key, raw] of Object.entries(recipe.inputs)) {
       const amount = rate * Number(raw);
-      if (key === PRIMARY) primaryPerSec -= amount;
+      if (key === PRIMARY) primaryInPerSec += amount;
       else {
         supply.set(key, (supply.get(key) ?? 0) - amount);
         consumed.set(key, (consumed.get(key) ?? 0) + amount);
@@ -230,18 +238,29 @@ function steadyFlow(params: ProductionChainParams, order: readonly Recipe[], lev
     }
     for (const [key, raw] of Object.entries(recipe.outputs)) {
       const amount = rate * Number(raw);
-      if (key === PRIMARY) primaryPerSec += amount;
+      if (key === PRIMARY) primaryOutPerSec += amount;
       else {
         supply.set(key, (supply.get(key) ?? 0) + amount);
         produced.set(key, (produced.get(key) ?? 0) + amount);
       }
     }
   }
-  let valuePerSec = primaryPerSec;
+  const primaryPerSec = primaryOutPerSec - primaryInPerSec;
+  let resourceValuePerSec = 0;
   for (const resource of params.resources) {
-    valuePerSec += Math.max(0, supply.get(resource.id) ?? 0) * resource.valueInPrimary;
+    resourceValuePerSec += Math.max(0, supply.get(resource.id) ?? 0) * resource.valueInPrimary;
   }
-  return { rates, limits, produced, consumed, primaryPerSec, valuePerSec };
+  return {
+    rates,
+    limits,
+    produced,
+    consumed,
+    primaryPerSec,
+    primaryOutPerSec,
+    primaryInPerSec,
+    resourceValuePerSec,
+    valuePerSec: primaryPerSec + resourceValuePerSec,
+  };
 }
 
 function depthsOf(order: readonly Recipe[]): Map<string, number> {
@@ -363,12 +382,19 @@ export function createProductionChainModel<N, U extends string = string>(
   const price = (E: Engine<N>, recipe: Recipe, level: number, count: number): N =>
     finiteAmount(E, geometricSeries(E, amountOf(E, recipe.build.base, id, `${recipe.id} build.base`), recipe.build.growth, level, count), id, `${recipe.id} cost`);
 
+  /**
+   * Steady-state value gained by `size` more levels, with the multiplier applied as `evolve` applies it: to primary
+   * outputs only, not to primary inputs or resource value. Clamped at 0.
+   */
   const marginal = (E: Engine<N>, state: S, recipe: Recipe, size: number): N => {
     const levels = levelsOf(state);
-    const base = steadyFlow(p, order, levels).valuePerSec;
-    const after = steadyFlow(p, order, { ...levels, [recipe.id]: countOf(levels[recipe.id]) + size }).valuePerSec;
-    const gain = Math.max(0, after - base);
-    return E.mulN(E.from(Number.isFinite(gain) ? gain : 0), state.prestige.multiplier);
+    const before = steadyFlow(p, order, levels);
+    const after = steadyFlow(p, order, { ...levels, [recipe.id]: countOf(levels[recipe.id]) + size });
+    const boosted = after.primaryOutPerSec - before.primaryOutPerSec;
+    const plain = after.resourceValuePerSec - before.resourceValuePerSec - (after.primaryInPerSec - before.primaryInPerSec);
+    if (!Number.isFinite(boosted) || !Number.isFinite(plain)) return E.zero();
+    const gain = E.add(E.mulN(E.from(boosted), state.prestige.multiplier), E.from(plain));
+    return E.isFinite(gain) && E.cmp(gain, E.zero()) > 0 ? gain : E.zero();
   };
 
   const buildAction = (ctx: C, recipe: Recipe): Action<N, U, ProductionChainVars> => {
@@ -405,7 +431,7 @@ export function createProductionChainModel<N, U extends string = string>(
       bulk(_ctx, state) {
         const level = countOf(levelsOf(state)[recipe.id]);
         const sizes = paidInPrimary ? bulkSizes(remaining(recipe, level)) : remaining(recipe, level) >= 1 ? [1] : [];
-        return sizes.map((size) => quote(state, size));
+        return quoteBulkSizes(sizes, (size) => quote(state, size));
       },
       apply(_ctx, state, bulkSize = 1) {
         const level = countOf(levelsOf(state)[recipe.id]);

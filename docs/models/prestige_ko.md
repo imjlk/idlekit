@@ -40,15 +40,15 @@ English version: [prestige.md](./prestige.md)
 | `starterCash` | `"0"` | 리셋 후 지갑 |
 | `keepLevels` | `0` | 리셋 후에도 유지하는 생산기 레벨 |
 
-Vars: `level`, 그리고 현재 런이 시작된 `t`인 `runStartT`(기본 `0`).
+Vars: `level`, 현재 런이 시작된 `t`인 `runStartT`(기본 `0`), 마지막 리셋이 남긴 레벨 수인 `keptLevels`(기본 `0`).
 
 ## 리셋
 
-`prestige.reset`(kind `prestige`, 비용 없음)은 런이 `minRunSec` 이상 지났고 획득량이 `minGain` 이상일 때 제공된다. 획득량은 지갑과 현재 레벨에 지불한 가격을 더한 순자산에서 읽으므로 구매해도 줄지 않는다. 적용하면:
+`prestige.reset`(kind `prestige`, 비용 없음)은 런이 `minRunSec` 이상 지났고 획득량이 `minGain` 이상일 때 제공된다. 획득량은 이번 런의 순자산, 즉 지갑과 마지막 리셋 이후 산 레벨에 지불한 가격의 합에서 읽으므로 구매해도 줄지 않는다. 리셋을 거쳐 남은 레벨은 이전 런에서 값을 치렀으므로 다시 세지 않는다. `netWorth`는 여전히 보유한 모든 레벨을 센다. 적용하면:
 
 - 지갑을 `starterCash`로, 정산 버킷을 0으로, `maxMoneyEver`를 `starterCash`로 설정한다
 - `prestige.count`에 1을, `prestige.points`에 획득량을 더하고, 총 포인트로 `prestige.multiplier`를 다시 계산한다
-- 레벨을 `min(keepLevels, level)`로 남기고 `runStartT`를 리셋 시각으로 둔다
+- 레벨을 `min(keepLevels, level)`로 남기고 그 수를 `keptLevels`에 기록하며 `runStartT`를 리셋 시각으로 둔다
 
 같은 규칙을 `Model.prestige` 스펙(`pointsFrom`, `multiplierFrom`, `resetState`)으로도 노출한다. 런에서 리셋이 처음 가능해지면 `prestige.reset-available` 마일스톤이 발생한다.
 

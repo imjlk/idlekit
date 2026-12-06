@@ -56,7 +56,7 @@ Inputs are consumed, outputs are added, and `primary` outputs are paid to the wa
 
 ## Actions and milestones
 
-- `build.<recipe>` (kind `buy`): available when the gates hold and `maxLevel` is not reached. Paid in primary it has bulk sizes 1, 10, 25, and 100; paid in a resource it checks and deducts the stock and has one size-1 quote. `deltaIncomePerSec` is the steady-state value the extra levels add (primary per second plus `valueInPrimary` of the surplus), times the multiplier. Greedy therefore builds the stage that limits the chain.
+- `build.<recipe>` (kind `buy`): available when the gates hold and `maxLevel` is not reached. Paid in primary it has bulk sizes 1, 10, 25, and 100; paid in a resource it checks and deducts the stock and has one size-1 quote. `deltaIncomePerSec` is the steady-state value the extra levels add, with the multiplier applied as `evolve` applies it: primary outputs times the multiplier, minus primary inputs, plus `valueInPrimary` of the resource surplus. A locked recipe contributes nothing until its gates hold, even with levels. Greedy therefore builds the stage that limits the chain.
 - Milestone `production-chain.<recipe>.unlocked` when a gated recipe's gates first hold.
 
 Net worth is wallet + `Σ stock * valueInPrimary` + the price paid for every recipe level.
