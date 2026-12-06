@@ -83,6 +83,8 @@ export default defineCommand({
 
     if (!flags.out) {
       await writeStdout(body);
+      // Notes go to stderr so stdout stays the export alone; Godot and Unity files have no notes field.
+      for (const note of doc.notes) console.warn(`[note] ${note}`);
       return;
     }
     const abs = await assertOutputNotInput(flags.out, { protectedInputs: [scenarioPath] });

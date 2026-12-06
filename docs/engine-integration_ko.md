@@ -40,10 +40,13 @@ idk export engine scenario.json --target unity --file-format csv --csv-table lev
 - `source`에는 시나리오 id, 제목, `scenarioHash`, CLI 버전이 있어서 게임이 어떤 시나리오에서 나온 데이터인지 알 수 있다.
 - `parameters`는 모델 파라미터를 타입(`amount`, `number`, `integer`, `boolean`, `string`)과 역할(`income`, `cost`, `growth`, `other`)과 함께 나열한다. amount는 문자열로 남아서 float64 범위를 넘는 값도 보존된다.
 - `curves`는 닫힌 형태의 곡선을 설명한다. 내장 `linear` 모델은 `buy.generator.cost`(기하: `cost(n) = base * growth^n`)와 `income`(선형: `incomePerSec(n) = (base + perUnit * n) * prestigeMultiplier`)이다.
-- `levels`는 idlekit 모델이 직접 계산한 레벨 테이블이다. 보유 수마다 다음 유닛 가격, 그 레벨까지 쓴 총액, 초당 수입이 있다. 값이 float64 범위를 벗어나면 note와 함께 일찍 끝난다.
-- `initial`, `clock`, `policy`, `strategy`는 나머지 시나리오를 담아서 `idk import scenario`가 다시 만들 수 있다.
+- `levels`는 idlekit 모델이 직접 계산한 레벨 테이블이다. 보유 수마다 다음 유닛 가격, 그 레벨까지 쓴 총액, 초당 수입이 있다. 수입은 프레스티지 배율 1 기준이고, `income` 곡선처럼 런타임이 현재 배율을 곱한다. 값이 float64 범위를 벗어나거나 모델이 어떤 레벨을 거부하면 유한한 행은 남기고 거기서 멈추며, note에 이유를 적는다. note는 stderr에도 출력된다.
+- `initial`, `clock`, `policy`, `strategy`는 나머지 시나리오를 담아서 `idk import scenario`가 다시 만들 수 있다. 전략이 없는 시나리오는 전략 없이 내보내고 전략 없이 가져온다.
+- `scenarioSections`는 엔진이 읽지 않는 시나리오 섹션을 담는다: `meta.description`, `meta.tags`, `engine`, `design`, `constraints`, `analysis`, `monetization`, `sim`, `outputs`. 엔진은 무시해도 된다.
 
 플러그인 모델은 보통 `upgrade.growth` 같은 점 표기 키를 내보낸다. 중첩 객체 안에 빈 이름이나 점이 들어간 이름이 있으면 해당 객체를 JSON 값으로 기록한다. 최상위 파라미터 이름이 이 조건에 해당하면 문서 전체에 JSON Pointer 키를 사용한다. 곡선과 레벨 테이블은 내장 `linear` 모델에서만 계산한다.
+
+Godot과 Unity의 float 필드는 시나리오 금액 표기(`1500`, `1.5e3`, `1.5aa`)로 amount를 읽는다. 16진수, `Infinity`, 로캘 구분자는 amount가 아니다.
 
 ### Godot
 
@@ -59,18 +62,18 @@ var income := economy.income_at(owned, prestige_multiplier)
 
 ### Unity
 
-JSON 출력은 `JsonUtility`가 [examples/engine-integration/unity](../examples/engine-integration/unity/IdlekitEconomy.cs)의 `IdlekitEconomy` ScriptableObject에 바로 매핑하는 camelCase 필드를 쓴다. 각 amount에는 `double` 필드가 있고, 정밀도가 중요한 곳에는 텍스트 필드(`text`, `baseText`, `costText`)가 함께 있다. 에디터 메뉴 `Assets/idlekit/Import Economy JSON`이 에셋을 만든다. CSV 출력은 스프레드시트형 임포터용 테이블 하나다: `level,cost,totalCost,incomePerSec` 또는 `key,type,role,value`.
+JSON 출력은 `JsonUtility`가 [examples/engine-integration/unity](../examples/engine-integration/unity/IdlekitEconomy.cs)의 `IdlekitEconomy` ScriptableObject에 바로 매핑하는 camelCase 필드를 쓴다. 각 amount에는 `double` 필드가 있고, 정밀도가 중요한 곳에는 텍스트 필드(`text`, `baseText`, `costText`)가 함께 있다. `JsonUtility`는 자유 형식 객체를 읽지 못하므로 `initialVarsJson`은 모든 내보내기에서 `initial.vars`를 JSON 텍스트로 담는다. 에디터 메뉴 `Assets/idlekit/Import Economy JSON`이 에셋을 만든다. CSV 출력은 스프레드시트형 임포터용 테이블 하나다: `level,cost,totalCost,incomePerSec` 또는 `key,type,role,value`.
 
 ## Import
 
-`idk import scenario`는 CSV, JSON, YAML 테이블을 읽어 `ScenarioV1`을 쓴다. 쓰기 전에 `idk validate`와 같은 레지스트리로 결과를 검증하고, 피팅 요약과 경고를 stderr에 출력한다.
+`idk import scenario`는 CSV, JSON, YAML 테이블을 읽어 `ScenarioV1`을 쓴다. 쓰기 전에 `idk validate`와 같은 레지스트리로 결과를 검증한다. `--out`이 없으면 stdout에는 시나리오 JSON만 나가고 경고는 stderr로 간다. `--out`이 있으면 완료 메시지와 피팅 요약은 stdout, 경고는 stderr로 간다.
 
 ```bash
 idk import scenario levels.csv --mapping levels.mapping.json --out scenario.json --report-out import-report.json
 idk validate scenario.json
 ```
 
-`idlekit.engine-params`와 `idlekit.engine-params.extended`는 매핑 없이 가져올 수 있다. `export engine --target generic` 다음에 `import scenario`를 실행하면 모델, 시계, 정책, 초기 상태와 전략을 복원한다.
+`idlekit.engine-params`와 `idlekit.engine-params.extended`는 매핑 없이 가져올 수 있다. `export engine --target generic` 다음에 `import scenario`를 실행하면 모델, 시계, 정책, 초기 상태, 전략과 `scenarioSections`의 섹션을 복원한다. 가져온 `meta.tags`에는 `imported`가 추가된다.
 
 ### 매핑 설정
 

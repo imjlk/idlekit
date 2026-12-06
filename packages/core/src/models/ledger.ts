@@ -20,7 +20,7 @@ export type Ledger = Readonly<{
   modelId: string;
   field: string;
   entries: ReadonlyMap<string, LedgerEntry>;
-  /** Amount held. `primary` reads the wallet. A missing balance is the entry's initial amount. */
+  /** Amount held. `primary` reads the wallet. A missing balance is the entry's initial amount. A capped entry reads at most its cap. */
   read: <N, U extends string, Vars>(E: Engine<N>, state: SimState<N, U, Vars>, key: string) => N;
   /** Write one balance. `primary` writes the wallet. A capped entry is clamped and the excess returned. */
   write: <N, U extends string, Vars>(
@@ -50,11 +50,12 @@ export function createLedger(modelId: string, field: string, entries: readonly L
     if (key === PRIMARY) return state.wallet.money.amount;
     const balances = bag(state);
     const raw = Object.prototype.hasOwnProperty.call(balances, key) ? balances[key] : undefined;
-    if (raw === undefined) {
-      const entry = map.get(key);
-      return entry ? amountOf(E, entry.initial, modelId, `${key} initial`) : E.zero();
-    }
-    return stockOf(E, raw);
+    const held = raw === undefined
+      ? map.has(key) ? amountOf(E, map.get(key)!.initial, modelId, `${key} initial`) : E.zero()
+      : stockOf(E, raw);
+    // A balance above its cap reads as the cap, so a purchase cannot spend what the next write would clamp away.
+    const limit = cap(E, key);
+    return limit !== undefined && E.cmp(held, limit) > 0 ? limit : held;
   };
   const write = <N, U extends string, Vars>(
     E: Engine<N>,

@@ -52,15 +52,13 @@ Large exponents are computed in log space, so `growthRate: 2` at level 2000 stay
 
 ## Actions and milestones
 
-- `buy.generator` (kind `buy`): bulk sizes 1, 10, 25, and 100, clipped to `maxLevel`. Each quote carries the exact income change, soft cap and multiplier included.
+- `buy.generator` (kind `buy`): bulk sizes 1, 10, 25, and 100, clipped to `maxLevel`. Each quote carries the exact income change, soft cap and multiplier included. On the Number engine a larger size whose price or income leaves the finite range is left out of the list instead of aborting the run; such a purchase could never be paid. A size-1 price out of range still throws.
 - Milestones: `exponential.level-10`, `-25`, `-50`, `-100`, `-250`, `-500`, `-1000`, `exponential.max-level`, and `exponential.softcap-reached`.
 
 ## Analysis hooks
 
-- `analytic` reports `incomeKind: "linear"` with generator hints when `growthRate` is `1` and there is no soft cap, so the exact ETA can use the closed form. Otherwise it reports `incomeKind: "custom"` with `costExp` and the soft cap.
-- With an active `stochastic` block, `analytic` is `null` and the exact ETA simulates instead.
-- The model has no `evolve`, so the guarded advance and the exact ETA accept it.
-- `exponentialLevelIncrement(E, params, level)` returns the next level's raw increment for tables.
+- `analytic` reports `incomeKind: "linear"` with generator hints when `growthRate` is `1` and there is no soft cap. Otherwise it reports `incomeKind: "custom"` with `costExp` and the soft cap. With an active `stochastic` block, `analytic` is `null`.
+- The model never reports `incomeKind: "constant"` and always lists a purchase, so neither the exact ETA nor the guarded advance applies to it. The guarded advance refuses the chunk and the run stays on fixed-step; the ETA falls back to `analytic-local` in analytic mode and to `fixed-step` in simulate mode.
 
 ## Try it
 

@@ -89,6 +89,25 @@ describe("idk export engine", () => {
     expect(params).toContain("buyCostBase,amount,cost,12");
   });
 
+  it("keeps the finite level rows of an overflowing model and reports the note on stderr", async () => {
+    const dir = await createTempDir("idk-engine-overflow");
+    try {
+      const original = await readJson<Record<string, any>>(resolve(EXAMPLE, "scenario.json"));
+      original.model.params = { buyCostBase: "10", buyCostGrowth: 1e200 };
+      const input = resolve(dir, "overflow.json");
+      await writeText(input, JSON.stringify(original));
+      for (const target of ["generic", "godot"]) {
+        const result = runCli(["export", "engine", input, "--target", target, "--file-format", "json", "--levels", "5"]);
+        expect(result.stderr).toContain("[note] Level table stops at 2 of 5 rows");
+        const doc = JSON.parse(result.stdout);
+        if (target === "generic") expect(doc.levels.rows).toHaveLength(2);
+        else expect(doc.cost_table).toEqual([10, 1e201]);
+      }
+    } finally {
+      await removePath(dir);
+    }
+  });
+
   it("rejects a file format the target does not support", () => {
     const failed = runCliFailure(["export", "engine", SCENARIO, "--target", "godot", "--file-format", "csv"]);
     expect(failed.exitCode).not.toBe(0);
@@ -226,6 +245,36 @@ describe("idk import scenario", () => {
       expect(imported.initial).toEqual(original.initial);
       expect(imported.strategy).toEqual(original.strategy);
       expect(runCli(["validate", scenario]).stdout).toContain("OK");
+    } finally {
+      await removePath(dir);
+    }
+  });
+
+  it("round-trips a scenario without a strategy and its analysis sections to the same simulation", async () => {
+    const dir = await createTempDir("idk-engine-roundtrip-sections");
+    try {
+      const original = await readJson<Record<string, any>>(resolve(EXAMPLE, "scenario.json"));
+      delete original.strategy;
+      Object.assign(original, {
+        meta: { ...original.meta, description: "No strategy" },
+        constraints: { maxActionsPerStep: 1 },
+        design: { intent: "scale-fantasy" },
+        sim: { fast: false, eventLog: { enabled: true, maxEvents: 10 } },
+      });
+      const input = resolve(dir, "input.json");
+      const params = resolve(dir, "params.json");
+      const scenario = resolve(dir, "scenario.json");
+      await writeText(input, JSON.stringify(original));
+      runCli(["export", "engine", input, "--out", params]);
+      await expectSchema("engine-params.v1.schema.json", await readJson(params));
+      runCli(["import", "scenario", params, "--out", scenario]);
+      const imported = await readJson<Record<string, any>>(scenario);
+      expect("strategy" in imported).toBe(false);
+      for (const key of ["constraints", "design", "sim"]) expect(imported[key]).toEqual(original[key]);
+      expect(imported.meta.description).toBe("No strategy");
+      expect(imported.meta.tags).toEqual(["engine-integration", "imported"]);
+      const endMoney = (path: string) => runCliJson(["simulate", path, "--format", "json"]).endMoney;
+      expect(endMoney(scenario)).toBe(endMoney(input));
     } finally {
       await removePath(dir);
     }
