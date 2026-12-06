@@ -35,6 +35,11 @@ function compareVersion(a: string, b: string): number {
   return 0;
 }
 
+/** A check fails the doctor unless it is marked as a warning. */
+function checkSeverity(check: { severity?: "error" | "warning" }): "error" | "warning" {
+  return check.severity ?? "error";
+}
+
 function renderDoctorMarkdown(output: Record<string, any>): string {
   const lines = [
     "# Doctor Report",
@@ -49,7 +54,8 @@ function renderDoctorMarkdown(output: Record<string, any>): string {
   ];
 
   for (const check of output.checks) {
-    lines.push(`- ${check.id}: ${check.ok ? "pass" : "fail"}${check.detail ? ` (${check.detail})` : ""}`);
+    const status = check.ok ? "pass" : checkSeverity(check) === "warning" ? "warn" : "fail";
+    lines.push(`- ${check.id}: ${status}${check.detail ? ` (${check.detail})` : ""}`);
   }
 
   if (Array.isArray(output.fixes) && output.fixes.length > 0) {
@@ -123,6 +129,8 @@ function buildChecks(args: {
     },
     {
       id: "completions.installed",
+      // Shell completions are optional: a missing rc block is reported but does not fail the CLI.
+      severity: "warning" as const,
       ok: args.completionInstalled,
       detail: args.completionInstalled
         ? `managed block present in ${args.completionRcPath}`
@@ -303,7 +311,7 @@ export default defineCommand({
     });
 
     const output = {
-      ok: checks.every((check) => check.ok),
+      ok: checks.every((check) => check.ok || checkSeverity(check) === "warning"),
       cli: {
         name: CLI_NAME,
         version: CLI_VERSION,
