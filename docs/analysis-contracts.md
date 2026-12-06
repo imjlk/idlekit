@@ -57,4 +57,4 @@ The contract fixture has no RNG. State values are literals. These commands were 
 | `bun test --timeout 120000 src/sim/analysis/analysisContract.test.ts` in `packages/core` | 0 |
 | `bun test --cwd packages/cli --timeout 120000 src/io/analysisArtifact.test.ts` | 0 |
 
-Not run: `bench:sim:check`, `bench:sim:suite:check`, `tune:regress`, `kpi:report`, `kpi:regress`, `test:conformance:extended`, `bunx ttsc -p tsconfig.tools.json`, `bunx ttsc -p tsconfig.examples.json`, a Linux host, and CI. Graph caller notes are in [development-graph.md](./development-graph.md).
+Not run: `bench:sim:check`, `bench:sim:suite:check`, `tune:regress`, `kpi:report`, `kpi:regress`, `test:conformance:extended`, `bunx ttsc -p tsconfig.tools.json`, `bunx ttsc -p tsconfig.examples.json`, a Linux host, and CI.

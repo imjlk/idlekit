@@ -57,4 +57,4 @@ Node.js and browser runtimes are not part of the v1 compatibility contract.
 | `packages/core`에서 `bun test --timeout 120000 src/sim/analysis/analysisContract.test.ts` | 0 |
 | `bun test --cwd packages/cli --timeout 120000 src/io/analysisArtifact.test.ts` | 0 |
 
-실행하지 않음: `bench:sim:check`, `bench:sim:suite:check`, `tune:regress`, `kpi:report`, `kpi:regress`, `test:conformance:extended`, `bunx ttsc -p tsconfig.tools.json`, `bunx ttsc -p tsconfig.examples.json`, Linux host, CI. Graph 호출 기록은 [development-graph_ko.md](./development-graph_ko.md)에 있다.
+실행하지 않음: `bench:sim:check`, `bench:sim:suite:check`, `tune:regress`, `kpi:report`, `kpi:regress`, `test:conformance:extended`, `bunx ttsc -p tsconfig.tools.json`, `bunx ttsc -p tsconfig.examples.json`, Linux host, CI.

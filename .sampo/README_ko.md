@@ -1,41 +1,5 @@
 # Sampo
 
-`idlekit`은 changelog/versioning/publish 흐름을 Sampo 기준으로 관리합니다.
-
-릴리즈 자동화 정책:
-
-- 평소 개발과 CI는 Bun 기준으로 진행합니다.
-- GitHub 릴리즈 자동화는 Sampo가 orchestrator 역할을 맡습니다.
-- 레지스트리 배포는 릴리즈 시점에만 `npm publish`를 사용합니다.
-- npm 인증은 Trusted Publishing(OIDC)만 사용하며, workflow는 npm 토큰을 전달하지 않습니다.
-
-## Local workflow
-
-```bash
-bun run changeset:add
-bun run release:plan
-bun run release:version
-bun run release:publish
-bun run release:publish:dry-run
-```
-
-## GitHub release workflow
-
-GitHub workflow는 [../.github/workflows/release.yml](../.github/workflows/release.yml)에 있습니다.
-
-역할 분리는 아래 기준입니다.
-
-- Bun: install / build / release preflight
-- Node/npm: registry publish 단계 전용
-- Sampo: changelog / version / tag / publish orchestration
-
-기대하는 GitHub/npm 설정:
-
-- protected `main` 또는 private 단계에서는 manual dispatch
-- GitHub Actions `id-token: write` 권한
-- 모든 `@idlekit/*` 패키지의 npm Trusted Publishing에 이 저장소/workflow 등록
-- 각 패키지를 2FA 필수, 토큰 배포 차단으로 설정. 새 패키지의 첫 버전은 로컬에서 배포 ([../docs/release-process_ko.md](../docs/release-process_ko.md#로컬-publish-preflight) 참고)
-
 ## Changeset authoring rules
 
 다음 기능 변경부터는 PR/작업 단위마다 `.sampo/changesets/*.md`를 같이 관리합니다.
@@ -81,12 +45,6 @@ for long-horizon pacing checks.
 - `changesets/*.md`: pending package changes
 - `changesets/.gitkeep`: 빈 changesets 디렉터리 유지용 파일
 - `.github/workflows/release.yml`: `main` push / 수동 실행용 release workflow
-
-## Notes
-
-- canonical release branch는 `main`
-- feature branch에서 dry-run을 보려면 `bun run release:plan`을 사용
-- actual publishing 전에는 `bun run templates:check`, `bun run docs:verify`, `bun run replay:verify`까지 같이 확인
 
 ## Upstream links
 
