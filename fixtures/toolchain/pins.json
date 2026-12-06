@@ -1,63 +1,63 @@
 {
   "baseline": "265c6ed1dad56e474a9b8acd847be42aaa3faa51",
-  "bun": "1.4.4",
+  "bun": "1.4.5",
   "nodeLauncher": ">=22.15.0",
   "ciNode": "26.11.1",
   "publishNode": "26.11.1",
   "packages": {
     "ttsc": {
-      "version": "0.34.3",
-      "integrity": "sha512-a0k+i6jKcM1K28BNntIZ8uRWYzIPyzRaGkgvLjO89NqF1+wvjcdb3JNTgBKyiEbGLyBTXz5sY8XitcNNaz7j0A=="
+      "version": "0.39.2",
+      "integrity": "sha512-FZwJyQ4O9zSW7SGV1dASkKqgQtCP+VtvTkRDSryo/loZWbZp4PaVhFntRWJqn9o6595+HNVdk2Ps4Mdt1qgYJg=="
     },
     "@ttsc/lint": {
-      "version": "0.34.3",
-      "integrity": "sha512-20ruLuaUv/xnCj7aWlsWXwz8gM+5Bdb/3C68bDnU09wF3mRpOUdPCNkhWKuX2z/XahTQkxz/St0ZywEAnRlsAQ=="
+      "version": "0.39.2",
+      "integrity": "sha512-waGYk03MH24QihWImqF0spu8oloPTyPOl8BLN1Fzbmwl5iZLTGKFqYXFNPTUnq5anHOmMgUWiDfdPFWbwzLOnA=="
     },
     "@ttsc/evidence": {
-      "version": "0.34.3",
-      "integrity": "sha512-lHr+LwaCussM/b/kM8Ornh4H3o2bPHSd9vNm90p8s+1giUWnEYv7KVgEMM/n1GRTzjKcYXDD/xA8Gv82iofXFg=="
+      "version": "0.39.2",
+      "integrity": "sha512-GulOnticPYB/I2RkMt8MeM2KzD2Q4nnp9iin+eBOuZoFexYNw96wYr9QUCTeyjklws9n83lsLNTPyxQjJVmlAQ=="
     },
     "@ttsc/graph": {
-      "version": "0.34.3",
-      "integrity": "sha512-DkGqKqFG5gaCQh6ihSXxinpIqVlNbx7boQu41nJZX+EpChA+MMWeJ7Dk9QNn2EfQb6SBg6OF4ivDAggoyIP/OA=="
+      "version": "0.39.2",
+      "integrity": "sha512-TV+xA7K0t+lknDHYOdGVHQZADhkqeZLssvbnZItE7PfJPPowPQCF/XbYj8OwXsyJXxXyuIgWhnNMHeGb58POnw=="
     },
     "@ttsc/unplugin": {
-      "version": "0.34.3",
-      "integrity": "sha512-PnooiuKid9XQddEwKTFyPRksViEEwhcMLyeaiK9oaLTniP2KFfKIIuNSq0qnsXmkFN18uwFS1EN1R0N8lcuRcg=="
+      "version": "0.39.2",
+      "integrity": "sha512-CjSnqAGmpfjzwWrEgpL72efsPVSX7HtM/sYGLSgvFcdBTp2bmE9AgMN7s1S2g5yGN3dG34GAhV8ymftyVA1yqA=="
     },
     "typescript": {
       "version": "7.0.2",
       "integrity": "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="
     },
     "typia": {
-      "version": "15.2.2",
-      "integrity": "sha512-RAwYQD3bsuVhAC8l2TPv+yL/+rUjmtqzByp4pWd1uXL5wIjgD7L7X/+Grpm+peD/eNbqganubTaLVnCi3FSTAQ=="
+      "version": "15.5.0",
+      "integrity": "sha512-ZiwOS2p6kDpS3LjEXmx4Kj5o17ly12MWmvkHPC1/8wXQCEYP8nxBXYToL/OC5ZNaD8+iWxcLVmhVv/a5WDRM3g=="
     }
   },
   "platformPackages": {
     "@ttsc/darwin-arm64": {
-      "version": "0.34.3",
-      "integrity": "sha512-4scBOhs+IIUB0PK4l5w2WiIj/X3xcjXKUj+qmCDkT31laQVs0afuCkbu+xpbEiQVsiHUuBf4DQ/+aFOqUk0w8g=="
+      "version": "0.39.2",
+      "integrity": "sha512-vriFbNei0iopVybFggmijyHA7G2ZksP8dzOjA+52S5z9graP089Ez2o6XjwNH82FFu4n9Qzr6VykwKK+BMc8LA=="
     },
     "@ttsc/linux-x64": {
-      "version": "0.34.3",
-      "integrity": "sha512-zQya8xVbzkaApU1e9wV9xSkft/SyNZhfzfgxdqh6DLuWV7BuKMbgzG0H9Dqbuk0D/qyM10HGjQOnQcnDV4V53Q=="
+      "version": "0.39.2",
+      "integrity": "sha512-f3PLOCriO/OsGbpC9oP8O+s1ij74f89tBDtXH29uT6fDPER446QuT+ls2oU4oYQFhce7QWR/axN0PQs6GxFvEA=="
     },
     "@ttsc/win32-x64": {
-      "version": "0.34.3",
-      "integrity": "sha512-OxZx3wlY1pZG7GqCusgCMoyhDSH4FtfgvAQZcbiNKHHsra+lJadlt82q1RlEKA75QqCcWOVffmpWD7z30EHjUA=="
+      "version": "0.39.2",
+      "integrity": "sha512-pTYvWlqCUmXA1RM6zGMR4w9wct0RNldpqzAbgK6J4bLHMbyGPpBaBOAvTxXiQZcMsUUuJNHZV44JqSOMbVLRPA=="
     },
     "@ttsc/graph-darwin-arm64": {
-      "version": "0.34.3",
-      "integrity": "sha512-M9tth95v9ad7ZZMZ4gwmbDGb6KlJvjAjrxft+nBJ1mGlqIxhkM2bCIqDi//P42w2szP9lFlCH73iKdcipvNP2w=="
+      "version": "0.39.2",
+      "integrity": "sha512-kMkAmgO4TIdanA3x9LgWlpjJbPvdtjtalDTPRP2j64a9rb9e68BeliEUycbzqdu7SoutwDujz5R2YmTKrXGwAw=="
     },
     "@ttsc/graph-linux-x64": {
-      "version": "0.34.3",
-      "integrity": "sha512-JtT2g/m/7x9QhjjF6RdQT4rn/8y0YJ7ASEGKobANByIcOHwte2SzTXld4aEeTKIfCLbkRjd/XxpvgjwmR7qqbA=="
+      "version": "0.39.2",
+      "integrity": "sha512-qSSD1ngCjXfMo/RcxuQn+qoPsUsSJK7fSUB2Yvt3lNxJK2zTFlKIj/5nhlTJbz31nui8q4DmESq7zBGdZ69uzA=="
     },
     "@ttsc/graph-win32-x64": {
-      "version": "0.34.3",
-      "integrity": "sha512-XLIYugq/8UmNlmNS38dZk16JYLPHphZQhl1FtRHWCYnExtIzpLxbDRZmJOzv7/zgYmRxnF6N/i5rnGKcW+/sOA=="
+      "version": "0.39.2",
+      "integrity": "sha512-21y1slEgdCenvRb0MziUOMkH6x9FvMNwFowc/928C0SgJc5cWKpQTVnvlcyzqZhbEDa0PE9lYyD0WLeU+5DrgA=="
     }
   }
 }

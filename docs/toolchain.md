@@ -6,22 +6,22 @@ Korean version: [toolchain_ko.md](./toolchain_ko.md)
 
 ## Pins
 
-Registry metadata checked on 2026-11-01. Versions are exact. `ttsc` is pinned to `0.34.3`, and `@ttsc/graph`, `@ttsc/lint`, and `@ttsc/unplugin` peer on `ttsc@^0.34.3`. `@ttsc/evidence` peers on `@ttsc/lint@>=0.31.0`. `ttsc@0.34.3` peers on `typescript@>=6.0.0 || >=7.1.0-0`, which `7.0.2` satisfies.
+Registry metadata checked on 2026-12-06. Versions are exact. `ttsc` is pinned to `0.39.2`, and `@ttsc/graph`, `@ttsc/lint`, and `@ttsc/unplugin` peer on `ttsc@^0.39.2`. `@ttsc/evidence` peers on `@ttsc/lint@>=0.31.0`. `ttsc@0.39.2` peers on `typescript@>=6.0.0 || >=7.1.0-0`, which `7.0.2` satisfies.
 
 | Package | Pin | Why this one |
 |---|---|---|
-| `ttsc`, `@ttsc/lint`, `@ttsc/evidence`, `@ttsc/graph`, `@ttsc/unplugin` | `0.34.3` | One release line compatible with Graph and unplugin peers. |
+| `ttsc`, `@ttsc/lint`, `@ttsc/evidence`, `@ttsc/graph`, `@ttsc/unplugin` | `0.39.2` | One release line compatible with Graph and unplugin peers. |
 | `typescript` | `7.0.2` | npm `typescript` package used by tooling and reported by `ttsc version`. Installing it does not turn `ttsc` back into TypeScript 5 `tsc`. |
-| `typia` | `15.2.2` | Inside `@ttsc/graph@0.34.3`'s `typia@^15.1.0` range. typia `15.2` peers on `ttsc@>=0.34.1`. Also the core runtime dependency. |
-| Bun | `1.4.4` | Root `packageManager`. CI workflows use the same pin. Development pin only: the published packages still declare `engines.bun` `>=1.4.2`. `1.4.4` drops the `directory mismatch` stderr noise described below. |
-| Node launcher | `>=22.15.0` | `ttsc@0.34.3` `engines.node`. CI smoke uses `26.11.1`. |
+| `typia` | `15.5.0` | Inside `@ttsc/graph@0.39.2`'s `typia@^15.1.0` range. typia `15.5` peers on `ttsc@>=0.38.0`. Also the core runtime dependency. |
+| Bun | `1.4.5` | Root `packageManager`. CI workflows use the same pin. Development pin only: the published packages still declare `engines.bun` `>=1.4.2`. `1.4.4` and later drop the `directory mismatch` stderr noise described below. |
+| Node launcher | `>=22.15.0` | `ttsc@0.39.2` `engines.node`. CI smoke uses `26.11.1`. |
 | Publish Node | `26.11.1` | Release workflow. Same Node as CI, because `publish:gate` and package prepack run ttsc. |
 
 `fixtures/toolchain/baseline.json` is the read-only `265c6ed` snapshot (`typescript` `^5.8.3`, typia `^9.7.2`, CI Bun `1.3.9`, no ttsc). `fixtures/toolchain/pins.json` is the pin this change checks. A failed `ttsc` install is not retried with `tsc` or `tsx`.
 
 `ttsc version` reports both the ttsc package and the resolved TypeScript-Go version. The native compiler and bundled Go live in `@ttsc/<platform>-<arch>`. Graph has its own native package, `@ttsc/graph-<platform>-<arch>`, resolved through `@ttsc/graph`'s public `resolveGraphBinary` API. `TTSC_GRAPH_BINARY` and `TTSC_GO_BINARY` must be unset or point at their respective pinned native packages. `toolchain:doctor` rejects other paths and reports a missing native Graph package as a diagnostic failure. Smoke also clears `TTSC_TTSX_BINARY`.
 
-Bun `1.4.2` and `1.4.4` report a Node-compatible `process.version` but `node:module.registerHooks` is missing. `@ttsc/lint` evaluates `lint.config.ts` by spawning `ttsx.js` with `process.execPath` when that path ends in `.js`. Under `bun-register` that executable is Bun, and the evaluation exits 1. `tools/ttsx-under-node` has no `.js` extension, so the lint package spawns it directly and the script `exec`s real `node` on `ttsc/lib/launcher/ttsx.js`. On Windows, `TTSC_TTSX_BINARY` uses Bun’s installed `node_modules/.bin/ttsx.exe` shim. Node can spawn that executable directly; `.cmd` launchers require a shell and fail when spawned directly. The `bun-preload` fixture sets `TTSC_TTSX_BINARY` to the launcher for the current platform. Product code still runs on Bun. This is not a `tsc` or `tsx` fallback.
+Bun `1.4.2` through `1.4.5` report a Node-compatible `process.version` but `node:module.registerHooks` is missing. `@ttsc/lint` evaluates `lint.config.ts` by spawning `ttsx.js` with `process.execPath` when that path ends in `.js`. Under `bun-register` that executable is Bun, and the evaluation exits 1. `tools/ttsx-under-node` has no `.js` extension, so the lint package spawns it directly and the script `exec`s real `node` on `ttsc/lib/launcher/ttsx.js`. On Windows, `TTSC_TTSX_BINARY` uses Bun’s installed `node_modules/.bin/ttsx.exe` shim. Node can spawn that executable directly; `.cmd` launchers require a shell and fail when spawned directly. The `bun-preload` fixture sets `TTSC_TTSX_BINARY` to the launcher for the current platform. Product code still runs on Bun. This is not a `tsc` or `tsx` fallback.
 
 ## Commands
 
@@ -29,7 +29,7 @@ The `bun-preload` transform fixture owns a private package manifest with only th
 
 | Script | What it runs |
 |---|---|
-| `toolchain:doctor` | Pins, Bun `1.4.4`, Node floor, native binary, bundled Go, and binary overrides |
+| `toolchain:doctor` | Pins, Bun `1.4.5`, Node floor, native binary, bundled Go, and binary overrides |
 | `toolchain:prepare` | `ttsc prepare` for the typia and evidence fixtures, then `ttsc cache paths --json` |
 | `toolchain:smoke` | Doctor plus the fixture table below |
 
@@ -102,6 +102,8 @@ Evidence and the inventory catch drift by an author who is not trying to fool th
 
 They are not a sandbox for test code written to deceive the gate. A test runs with the developer's rights. It can evaluate code through `node:vm` or `Reflect`, start a detached process, or rewrite its own reporter output. Code review of the test source covers that case. The source lock stays as a best-effort guard, not a security boundary. A finding that needs adversarial test code is out of scope for `evidence:check`.
 
+
+2026-12-06 update: the development Bun pin moves from `1.4.4` to `1.4.5`, a security release. ttsc and its plugins move from `0.34.3` to `0.39.2`, and typia and the transitive `@typia/*` packages move from `15.2.2` to `15.5.0`; typia `15.5` peers on `ttsc@>=0.38.0`. TypeScript stays `7.0.2`. The bundled Go is `go1.27.4` on darwin/arm64. Bun `1.4.5` still has no `node:module.registerHooks`, so `tools/ttsx-under-node` stays. `engines.bun` stays `>=1.4.2`. Regenerated contracts change only the recorded typia version and source hashes. The schema bodies are byte-identical. `examples/bench/perf-baseline.json` gains a Linux x64 Bun `1.4.5` entry taken from the CI run of this change.
 
 2026-11-04 update: the development Bun pin moves from `1.4.2` to `1.4.4` to drop the `directory mismatch` stderr line. `engines.bun` stays `>=1.4.2`. `bench:sim:check` compares baselines only on the same Bun version, so `examples/bench/perf-baseline.json` gains a Linux x64 Bun `1.4.4` entry. The macOS arm64 entry is still Bun `1.4.2`; refresh it with `bun run bench:sim:baseline` on that host.
 
