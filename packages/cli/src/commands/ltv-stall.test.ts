@@ -3,6 +3,9 @@ import { resolve } from "path";
 import { createNumberEngine, type Action, type CompiledScenario } from "@idlekit/core";
 import { buildGuardrailKpi, emptyCounts, mergeCounts, runLtvAnalysis } from "./ltv";
 
+// Relative to this file, so the test passes from the repository root or the package directory.
+const CAFE_BASELINE = resolve(import.meta.dir, "../../../../examples/tutorials/01-cafe-baseline.json");
+
 describe("ltv guardrail counts", () => {
   it("counts cooldown skips without diluting the funds stall ratio", () => {
     const counts = mergeCounts(emptyCounts(), {
@@ -27,7 +30,7 @@ describe("ltv guardrail counts", () => {
 
 describe("ltv prestige cooldown", () => {
   it("carries a reset from one horizon segment into the next", async () => {
-    const scenario = await Bun.file(resolve(process.cwd(), "../../examples/tutorials/01-cafe-baseline.json")).json();
+    const scenario = await Bun.file(CAFE_BASELINE).json();
     const reset: Action<number, string, Record<string, unknown>> = {
       id: "prestige.reset",
       kind: "prestige",
@@ -74,7 +77,7 @@ describe("ltv prestige cooldown", () => {
 
 describe("ltv horizon economy", () => {
   it("integrates constant income through 30m and 7d, not the base duration", async () => {
-    const scenario = await Bun.file(resolve(process.cwd(), "../../examples/tutorials/01-cafe-baseline.json")).json();
+    const scenario = await Bun.file(CAFE_BASELINE).json();
     scenario.clock = { ...scenario.clock, stepSec: 60, durationSec: 3600 };
     const E = createNumberEngine();
     const unit = { code: "COIN" };
@@ -114,7 +117,7 @@ describe("ltv horizon economy", () => {
 
 describe("ltv step budget", () => {
   it("rejects a horizon segment cut by maxSteps", async () => {
-    const scenario = await Bun.file(resolve(process.cwd(), "../../examples/tutorials/01-cafe-baseline.json")).json();
+    const scenario = await Bun.file(CAFE_BASELINE).json();
     const compiled: CompiledScenario<number, string, Record<string, unknown>> = {
       ctx: { E: createNumberEngine(), unit: { code: "COIN" }, tickPolicy: { mode: "drop" }, stepSec: 1 },
       model: {
@@ -141,7 +144,7 @@ describe("ltv step budget", () => {
 
 describe("ltv first upgrade time", () => {
   it.each([0, 1_700_000_000, 1e15])("counts tick seconds from the analysis start at t=%p", async (t0) => {
-    const scenario = await Bun.file(resolve(process.cwd(), "../../examples/tutorials/01-cafe-baseline.json")).json();
+    const scenario = await Bun.file(CAFE_BASELINE).json();
     const upgrade: Action<number, string, Record<string, unknown>> = {
       id: "upgrade.cup",
       kind: "custom",

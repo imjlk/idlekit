@@ -1,5 +1,5 @@
 import {
-  assignExperimentGroup, compareCohorts, detectRetentionDrift, observeCohortBatch,
+  assignExperimentGroup, compareCohorts, detectBatchRetentionDrift, observeCohortBatch,
   planRetentionExperiment, planScenarioRetentionUpdate, type CohortBatch, type ScenarioV1,
 } from "@idlekit/core";
 
@@ -29,7 +29,9 @@ const scenario: ScenarioV1 = {
 const cohorts = observeCohortBatch(batch);
 const retention = scenario.monetization?.retention ?? {};
 const comparison = compareCohorts(cohorts, { baseline: "week-1-control", assumptions: retention });
-const drift = cohorts.map(cohort => ({ id: cohort.id, ...detectRetentionDrift(cohort.observation, retention, { thresholdPercentagePoints: 5 }) }));
+// One Holm family over every cohort and day keeps the chance of any false alert at most alpha.
+const family = detectBatchRetentionDrift(cohorts.map(cohort => ({ observation: cohort.observation, assumptions: retention })), { thresholdPercentagePoints: 5 });
+const drift = cohorts.map((cohort, index) => ({ id: cohort.id, ...family.reports[index]! }));
 // Plans the patch and returns the patched copy only when every unobserved day keeps an explicit assumption.
 const update = planScenarioRetentionUpdate(scenario, cohorts[1]!.observation);
 const experiment = planRetentionExperiment({

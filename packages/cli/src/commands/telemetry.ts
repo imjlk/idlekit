@@ -1,7 +1,7 @@
 import { resolve } from "path";
 import { z } from "zod";
 import {
-  compareCohorts, detectRetentionDrift, planRetentionExperiment, planScenarioRetentionUpdate, validateScenarioV1,
+  compareCohorts, detectBatchRetentionDrift, planRetentionExperiment, planScenarioRetentionUpdate, validateScenarioV1,
   type ExperimentGroupInput,
 } from "@idlekit/core";
 import { defineCommand, option } from "../runtime/command";
@@ -16,6 +16,7 @@ import {
   renderValidateMarkdown, runScenarioLtv, scenarioRetentionAssumptions, type DriftOutput, type PatchWorkflowOutput,
 } from "../lib/telemetryLoop";
 import { loadRegistriesFromFlags, pluginOptions } from "./_shared/plugin";
+import { seedOption } from "./_shared/seed";
 import { DEFAULT_LTV_HORIZONS } from "./ltv";
 
 /** Exit status of a monitoring check that ran and found drift, distinct from a usage error. */
@@ -28,8 +29,8 @@ const outputFormat = option(z.enum(["json", "md"]).default("json"), { descriptio
 const out = option(z.string().optional(), { description: "Output path" });
 const alpha = option(z.coerce.number().gt(0).lt(1).default(0.05), { description: "Two-sided significance level for hints" });
 
-function telemetryMeta(command: string, cohorts: unknown, scenario?: unknown, scenarioPath?: string) {
-  return buildOutputMeta({ command, telemetry: cohorts, scenario, scenarioPath: scenarioPath ? resolve(scenarioPath) : undefined });
+function telemetryMeta(command: string, cohorts: unknown, scenario?: unknown, scenarioPath?: string, pluginDigest?: Readonly<Record<string, string>>) {
+  return buildOutputMeta({ command, telemetry: cohorts, scenario, scenarioPath: scenarioPath ? resolve(scenarioPath) : undefined, pluginDigest });
 }
 
 export const telemetryValidateCommand = defineCommand({
@@ -80,24 +81,42 @@ export const telemetryDriftCommand = defineCommand({
     "input-format": inputFormat,
     scenario: option(z.string().optional(), { description: "Scenario whose explicit retention assumptions are monitored (required)" }),
     cohort: option(z.string().min(1).optional(), { description: "Check only this cohort id (default: every cohort)" }),
+    variant: option(z.string().min(1).optional(), { description: "Check only cohorts of this variant, so a treatment is compared with its own scenario" }),
     "threshold-pp": option(z.coerce.number().min(0).max(100).default(5), { description: "Absolute difference in percentage points that counts as drift" }),
-    "require-interval": option(z.coerce.boolean().default(true), { description: "Also require the assumption to lie outside the Wilson 95% interval (--no-require-interval to disable)" }),
+    "require-interval": option(z.coerce.boolean().default(true), { description: "Also require the assumption to be rejected at the Holm-corrected family-wise --alpha (--no-require-interval to disable)" }),
+    alpha: option(z.coerce.number().gt(0).lt(1).default(0.05), { description: "Family-wise significance level over every checked cohort and day (Holm)" }),
     "fail-on-drift": option(z.coerce.boolean().default(false), { description: "Exit with status 2 after writing the report when any cohort drifts" }),
     out, format: outputFormat,
   },
   async handler({ flags, positional }) {
-    if (positional.length === 0 || !flags.scenario) throw usageError("Usage: idk telemetry drift <cohorts.json|csv> --scenario <scenario.json> [--threshold-pp 5] [--fail-on-drift]");
+    if (positional.length === 0 || !flags.scenario) throw usageError("Usage: idk telemetry drift <cohorts.json|csv> --scenario <scenario.json> [--variant <id>] [--threshold-pp 5] [--fail-on-drift]");
     const loaded = await loadCohortBatches(positional, flags["input-format"]);
     const scenario = await readScenarioFile(flags.scenario);
     const assumptions = scenarioRetentionAssumptions(scenario, flags.scenario);
-    const selected = flags.cohort ? [selectCohort(loaded, flags.cohort)] : loaded.cohorts;
-    const cohorts = selected.map(cohort => ({
+    let selected = flags.cohort ? [selectCohort(loaded, flags.cohort)] : loaded.cohorts;
+    if (flags.variant !== undefined) {
+      selected = selected.filter(cohort => cohort.variant === flags.variant);
+      if (selected.length === 0) throw usageError(flags.cohort ? `Cohort ${flags.cohort} is not variant ${flags.variant}` : `No cohort has variant ${flags.variant}`);
+    }
+    const notes: string[] = [];
+    const variants = [...new Set(selected.flatMap(cohort => cohort.variant === null ? [] : [cohort.variant]))];
+    if (flags.variant === undefined && variants.length > 1) {
+      notes.push(`Cohorts carry variants ${variants.join(", ")} and were all compared with ${flags.scenario}. Pass --variant <id> with each variant's own scenario to check a treatment against its own assumptions.`);
+    }
+    const drift = detectBatchRetentionDrift(selected.map(cohort => ({ observation: cohort.observation, assumptions })), {
+      thresholdPercentagePoints: flags["threshold-pp"], requireIntervalExclusion: flags["require-interval"], alpha: flags.alpha,
+    });
+    const cohorts = selected.map((cohort, index) => ({
       id: cohort.id, variant: cohort.variant, observedThroughDay: cohort.observation.observedThroughDay, users: cohort.observation.users,
-      ...detectRetentionDrift(cohort.observation, assumptions, { thresholdPercentagePoints: flags["threshold-pp"], requireIntervalExclusion: flags["require-interval"] }),
+      ...drift.reports[index]!,
     }));
     const status: DriftOutput["status"] = cohorts.some(cohort => cohort.status === "drift") ? "drift"
       : cohorts.some(cohort => cohort.status === "within-threshold") ? "within-threshold" : "no-comparable-days";
-    const output: DriftOutput = { status, thresholdPercentagePoints: flags["threshold-pp"], requireIntervalExclusion: flags["require-interval"], assumptions, cohorts };
+    const output: DriftOutput = {
+      status, thresholdPercentagePoints: flags["threshold-pp"], requireIntervalExclusion: flags["require-interval"],
+      alpha: drift.alpha, comparisons: drift.comparisons, correction: drift.correction, variant: flags.variant ?? null,
+      assumptions, cohorts, notes,
+    };
     await writeOutput({
       format: flags.format, outPath: flags.out, protectedInputs: [...loaded.sources, resolve(flags.scenario)],
       data: flags.format === "md" ? renderDriftMarkdown(output) : { ok: true, ...output },
@@ -118,7 +137,7 @@ export const telemetryPatchCommand = defineCommand({
     "scenario-out": option(z.string().optional(), { description: "Write the validated patched scenario JSON to this path" }),
     horizons: option(z.string().default(DEFAULT_LTV_HORIZONS), { description: "Comma-separated ltv horizons for the before/after re-run" }),
     strategy: option(z.string().min(1).optional(), { description: "Registered strategy id for both runs" }),
-    seed: option(z.coerce.number().int().optional(), { description: "Seed for both runs (default: the unpatched scenario's ltv seed)" }),
+    seed: seedOption("Seed for both runs (default: the unpatched scenario's ltv seed)"),
     out, format: outputFormat,
   },
   async handler({ flags, positional }) {
@@ -129,7 +148,9 @@ export const telemetryPatchCommand = defineCommand({
     const document = await readScenarioFile(flags.scenario);
     const registries = await loadRegistriesFromFlags(flags);
     const { scenarioOut, reportOut } = await resolveScenarioOutputs(flags["scenario-out"], flags.out, protectedInputs);
-    const valid = validateScenarioV1(document, registries.modelRegistry, registries.strategyRegistry);
+    // --strategy replaces the authored strategy, so only an unoverridden one is checked against the registry (as in ltv).
+    const strategyRegistry = flags.strategy ? undefined : registries.strategyRegistry;
+    const valid = validateScenarioV1(document, registries.modelRegistry, strategyRegistry);
     if (!valid.ok || !valid.scenario) throw scenarioInvalidError(valid.issues, flags.scenario);
     let update: ReturnType<typeof planScenarioRetentionUpdate>;
     try { update = planScenarioRetentionUpdate(valid.scenario, cohort.observation); }
@@ -138,7 +159,7 @@ export const telemetryPatchCommand = defineCommand({
     let seed: number | null = null;
     let diff: PatchWorkflowOutput["diff"] = [];
     if (update.scenario) {
-      const patchedValid = validateScenarioV1(update.scenario, registries.modelRegistry, registries.strategyRegistry);
+      const patchedValid = validateScenarioV1(update.scenario, registries.modelRegistry, strategyRegistry);
       validation = { ok: patchedValid.ok };
       if (!patchedValid.ok) throw scenarioInvalidError(patchedValid.issues, "patched scenario");
       const before = runScenarioLtv({ scenario: valid.scenario, label: flags.scenario, registries, horizons: flags.horizons, strategy: flags.strategy, seed: flags.seed });
@@ -157,7 +178,7 @@ export const telemetryPatchCommand = defineCommand({
     await writeOutput({
       format: flags.format, outPath: reportOut, protectedInputs,
       data: flags.format === "md" ? renderPatchMarkdown(output) : { ok: true, ...output },
-      meta: telemetryMeta("telemetry.patch", { cohort: cohort.id, observation: cohort.observation }, valid.scenario, flags.scenario),
+      meta: telemetryMeta("telemetry.patch", { cohort: cohort.id, observation: cohort.observation }, valid.scenario, flags.scenario, registries.pluginDigest),
     });
     if (update.plan.status !== "ready") process.exitCode = TELEMETRY_PATCH_NOT_READY_EXIT_CODE;
   },
