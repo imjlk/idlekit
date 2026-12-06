@@ -46,7 +46,7 @@ export type EngineLevelRow = Readonly<{
   cost: string;
   /** Sum of every price from level 0 to this level, exclusive. */
   totalCost: string;
-  /** Income per second at this level, with the initial prestige multiplier. */
+  /** Income per second at this level at prestige multiplier 1. Runtimes multiply it by the live multiplier. */
   incomePerSec: string;
 }>;
 
@@ -83,8 +83,32 @@ export type EngineParamsV1 = Readonly<{
     actionId: string;
     rows: readonly EngineLevelRow[];
   }>;
+  /** ScenarioV1 sections engines do not read. Engines may ignore them; `idk import scenario` restores them. */
+  scenarioSections?: EngineScenarioSections;
   notes: readonly string[];
 }>;
+
+export const ENGINE_SCENARIO_SECTIONS = ["engine", "design", "constraints", "analysis", "monetization", "sim", "outputs"] as const;
+
+export type EngineScenarioSections = Readonly<
+  Partial<Pick<ScenarioV1, (typeof ENGINE_SCENARIO_SECTIONS)[number]>> & {
+    meta?: Readonly<Pick<NonNullable<ScenarioV1["meta"]>, "description" | "tags">>;
+  }
+>;
+
+/** Copy the scenario sections the engine document has no field for, or `undefined` when there are none. */
+function scenarioSections(scenario: ScenarioV1): EngineScenarioSections | undefined {
+  const out: Record<string, unknown> = {};
+  const meta = {
+    ...(scenario.meta?.description !== undefined ? { description: scenario.meta.description } : {}),
+    ...(scenario.meta?.tags !== undefined ? { tags: [...scenario.meta.tags] } : {}),
+  };
+  if (Object.keys(meta).length > 0) out.meta = meta;
+  for (const key of ENGINE_SCENARIO_SECTIONS) {
+    if (scenario[key] !== undefined) out[key] = structuredClone(scenario[key]);
+  }
+  return Object.keys(out).length > 0 ? (out as EngineScenarioSections) : undefined;
+}
 
 const LINEAR_DEFAULTS = {
   incomePerSec: "1",
@@ -180,31 +204,56 @@ function linearParameters(params: unknown, format: EngineParamsV1["parameterKeyF
   return { resolved, parameters: [...parameters, ...flattenParams(extra, format)] };
 }
 
+/** The first sentence of an error, without the remedy a simulation command would print. */
+function errorReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.split(/\.(?:\s|$)/)[0]!.trim();
+}
+
+/**
+ * Price the level table with the model the simulator runs. Income is priced at prestige multiplier 1: the
+ * runtimes (`income_at`, `IncomeAt`) multiply by the live multiplier, as the `income` curve formula does.
+ * A level the model rejects (a value past the float64 range) ends the table; the finite rows are kept.
+ */
 function linearLevels(args: {
   scenario: ScenarioV1;
   registry: ModelRegistry;
   levels: number;
-}): EngineLevelRow[] {
+}): { rows: EngineLevelRow[]; stopReason?: string } {
   const E = createNumberEngine();
-  const compiled = compileScenario<number, string, Record<string, unknown>>({
-    E,
-    // Only the model is needed for the level table; drop the strategy so no
-    // strategy registry is required.
-    scenario: { ...args.scenario, strategy: undefined },
-    registry: args.registry,
-    opts: { allowSuffixNotation: true },
-  });
   const rows: EngineLevelRow[] = [];
+  let compiled;
+  try {
+    compiled = compileScenario<number, string, Record<string, unknown>>({
+      E,
+      // Only the model is needed for the level table; drop the strategy so no
+      // strategy registry is required.
+      scenario: { ...args.scenario, strategy: undefined },
+      registry: args.registry,
+      opts: { allowSuffixNotation: true },
+    });
+  } catch (error) {
+    return { rows, stopReason: `the scenario does not compile (${errorReason(error)})` };
+  }
   let totalCost = 0;
   for (let level = 0; level < args.levels; level += 1) {
     const state: SimState<number, string, Record<string, unknown>> = {
       ...compiled.initial,
+      prestige: { ...compiled.initial.prestige, multiplier: 1 },
       vars: { ...compiled.initial.vars, owned: level },
     };
-    const action = compiled.model.actions(compiled.ctx, state).find((x) => x.id === "buy.generator");
-    const cost = action?.cost(compiled.ctx, state)?.amount;
-    const income = compiled.model.income(compiled.ctx, state).amount;
-    if (cost === undefined || !Number.isFinite(cost) || !Number.isFinite(income)) break;
+    let cost: number | undefined;
+    let income: number;
+    try {
+      const action = compiled.model.actions(compiled.ctx, state).find((x) => x.id === "buy.generator");
+      cost = action?.cost(compiled.ctx, state)?.amount;
+      income = compiled.model.income(compiled.ctx, state).amount;
+    } catch (error) {
+      return { rows, stopReason: `the model rejects level ${level} (${errorReason(error)})` };
+    }
+    if (cost === undefined || !Number.isFinite(cost) || !Number.isFinite(income)) {
+      return { rows, stopReason: `level ${level} exceeds the float64 range` };
+    }
     rows.push({
       level,
       cost: formatEngineNumber(cost),
@@ -212,9 +261,11 @@ function linearLevels(args: {
       incomePerSec: formatEngineNumber(income),
     });
     totalCost += cost;
-    if (!Number.isFinite(totalCost)) break;
+    if (!Number.isFinite(totalCost)) {
+      return { rows, stopReason: `the total cost after level ${level} exceeds the float64 range` };
+    }
   }
-  return rows;
+  return { rows };
 }
 
 /**
@@ -261,9 +312,9 @@ export function buildEngineParams(args: {
       },
     ];
     if (args.levels > 0) {
-      const rows = linearLevels({ scenario, registry: args.registry, levels: args.levels });
+      const { rows, stopReason } = linearLevels({ scenario, registry: args.registry, levels: args.levels });
       if (rows.length < args.levels) {
-        notes.push(`Level table stops at ${rows.length} rows: later values exceed the float64 range.`);
+        notes.push(`Level table stops at ${rows.length} of ${args.levels} rows: ${stopReason ?? "later values exceed the float64 range"}.`);
       }
       levels = { variable: "owned", actionId: "buy.generator", rows };
     }
@@ -280,6 +331,7 @@ export function buildEngineParams(args: {
   const vars = initial.vars === undefined ? {} : initial.vars;
   const walletBucket = initial.wallet.bucket === "0" ? undefined : initial.wallet.bucket;
   const extended = parameterKeyFormat !== undefined || walletBucket !== undefined || initial.maxMoneyEver !== undefined || !isRecord(vars);
+  const sections = scenarioSections(scenario);
   return {
     format: extended ? ENGINE_PARAMS_EXTENDED_FORMAT : ENGINE_PARAMS_FORMAT,
     formatVersion: ENGINE_PARAMS_FORMAT_VERSION,
@@ -324,6 +376,7 @@ export function buildEngineParams(args: {
     parameters,
     curves,
     ...(levels ? { levels } : {}),
+    ...(sections ? { scenarioSections: sections } : {}),
     notes,
   };
 }

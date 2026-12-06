@@ -40,6 +40,7 @@ namespace Idlekit
         public double cost;
         public string costText;
         public double totalCost;
+        /// <summary>Income per second before prestige. <see cref="IdlekitEconomy.IncomeAt"/> multiplies it.</summary>
         public double incomePerSec;
     }
 
@@ -60,6 +61,7 @@ namespace Idlekit
         public string initialWalletText;
         public string initialWalletBucketText;
         public string initialMaxMoneyEverText;
+        // initial.vars as JSON text; JsonUtility cannot read a free-form object.
         public string initialVarsJson;
         public double prestigeMultiplier = 1;
         // Empty for dotted keys, or "json-pointer" for JSON Pointer keys.

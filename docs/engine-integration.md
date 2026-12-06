@@ -40,10 +40,13 @@ Every target is rendered from one engine-neutral document, `idlekit.engine-param
 - `source` holds the scenario id, title, `scenarioHash`, and CLI version, so a game can tell which scenario produced its data.
 - `parameters` lists the model parameters with a type (`amount`, `number`, `integer`, `boolean`, `string`) and a role (`income`, `cost`, `growth`, `other`). Amounts stay strings, so values past the float64 range survive.
 - `curves` describes closed-form curves. For the built-in `linear` model these are `buy.generator.cost` (geometric: `cost(n) = base * growth^n`) and `income` (linear: `incomePerSec(n) = (base + perUnit * n) * prestigeMultiplier`).
-- `levels` is a level table computed by the idlekit model itself: the price of the next unit, the total spent to reach the level, and income per second at each owned count. The table stops early with a note when a value leaves the float64 range.
-- `initial`, `clock`, `policy`, and `strategy` keep the rest of the scenario, so `idk import scenario` can rebuild it.
+- `levels` is a level table computed by the idlekit model itself: the price of the next unit, the total spent to reach the level, and income per second at each owned count. Income is priced at prestige multiplier 1; the runtime multiplies by the live multiplier, as the `income` curve does. When a value leaves the float64 range or the model rejects a level, the table keeps the finite rows, stops there, and a note says why. The note is also printed to stderr.
+- `initial`, `clock`, `policy`, and `strategy` keep the rest of the scenario, so `idk import scenario` can rebuild it. A scenario without a strategy exports none and imports without one.
+- `scenarioSections` carries the scenario sections engines do not read: `meta.description`, `meta.tags`, `engine`, `design`, `constraints`, `analysis`, `monetization`, `sim`, and `outputs`. Engines may ignore it.
 
 Plugin models normally export dotted keys such as `upgrade.growth`. Nested objects with empty names or literal dots use a JSON value. When a top-level parameter itself has such a name, the document uses JSON Pointer keys. Curves and level tables are only computed for the built-in `linear` model.
+
+Godot and Unity float fields read amounts with the scenario money notation (`1500`, `1.5e3`, `1.5aa`). Hexadecimal, `Infinity`, and locale separators are not amounts.
 
 ### Godot
 
@@ -59,18 +62,18 @@ Typed properties: `cost_table` and `income_table` are `PackedFloat64Array`, `par
 
 ### Unity
 
-The JSON output uses camelCase fields that `JsonUtility` maps onto the `IdlekitEconomy` ScriptableObject in [examples/engine-integration/unity](../examples/engine-integration/unity/IdlekitEconomy.cs). Each amount has a `double` field and, where precision matters, a text field (`text`, `baseText`, `costText`). The editor menu `Assets/idlekit/Import Economy JSON` creates the asset. CSV output is one table for spreadsheet-style importers: `level,cost,totalCost,incomePerSec` or `key,type,role,value`.
+The JSON output uses camelCase fields that `JsonUtility` maps onto the `IdlekitEconomy` ScriptableObject in [examples/engine-integration/unity](../examples/engine-integration/unity/IdlekitEconomy.cs). Each amount has a `double` field and, where precision matters, a text field (`text`, `baseText`, `costText`). `initialVarsJson` holds `initial.vars` as JSON text in every export, since `JsonUtility` cannot read a free-form object. The editor menu `Assets/idlekit/Import Economy JSON` creates the asset. CSV output is one table for spreadsheet-style importers: `level,cost,totalCost,incomePerSec` or `key,type,role,value`.
 
 ## Import
 
-`idk import scenario` reads a CSV, JSON, or YAML table and writes `ScenarioV1`. It validates the result with the same registries as `idk validate` before writing, and prints the fit summary and warnings to stderr.
+`idk import scenario` reads a CSV, JSON, or YAML table and writes `ScenarioV1`. It validates the result with the same registries as `idk validate` before writing. Without `--out`, stdout holds only the scenario JSON and warnings go to stderr. With `--out`, the confirmation and fit summary go to stdout and warnings to stderr.
 
 ```bash
 idk import scenario levels.csv --mapping levels.mapping.json --out scenario.json --report-out import-report.json
 idk validate scenario.json
 ```
 
-Both generic format identifiers, `idlekit.engine-params` and `idlekit.engine-params.extended`, import without a mapping. Run `export engine --target generic` followed by `import scenario` to rebuild the model, clock, policy, initial state and strategy.
+Both generic format identifiers, `idlekit.engine-params` and `idlekit.engine-params.extended`, import without a mapping. Run `export engine --target generic` followed by `import scenario` to rebuild the model, clock, policy, initial state, strategy, and the sections in `scenarioSections`. The imported `meta.tags` gain `imported`.
 
 ### Mapping config
 
