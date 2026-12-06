@@ -702,6 +702,13 @@ describe("review leftovers from #259", () => {
       expect(prestigePointsFor(E, rules({ kind: "root", scale, exponent: 0.5 }), 1e6)).toBe(scale);
       expect(B.toString(prestigePointsFor(B, rules({ kind: "log10", scale }), B.from("1e6")))).toBe(B.toString(B.from(scale)));
     }
+    // The ratio is read from measure / requirement, so a huge exponent adds no uncertainty at the requirement.
+    const vast = (formula: object) => prestigeParamsSchema.parse({ prestige: { requirement: "1e1000000000000000", formula } }).prestige;
+    expect(B.toString(prestigePointsFor(B, vast({ kind: "log10", scale: 0.5 }), B.from("1e1000000000000000")))).toBe("0");
+    expect(B.toString(prestigePointsFor(B, vast({ kind: "root", scale: 0.5, exponent: 0.5 }), B.from("1e1000000000000000")))).toBe("0");
+    // A finite gain past the correction cutoff is still floored.
+    expect(prestigePointsFor(E, rules({ kind: "log10", scale: 1000000000000000.5 }), 1e6)).toBe(1e15);
+    expect(prestigePointsFor(E, rules({ kind: "root", scale: 1000000000000000.5 }), 1e6)).toBe(1e15);
   });
 
   it("computes a log10 gain past the Number range in log10 space", () => {
