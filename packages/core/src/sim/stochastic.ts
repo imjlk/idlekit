@@ -166,7 +166,10 @@ function gcd(a: number, b: number): number {
   return a;
 }
 
-/** Smallest d <= limit with d * ratio an integer (within 1e-9), by continued fractions; null when there is none. */
+/**
+ * Smallest d <= limit with d * ratio a positive integer (within 1e-9 of it), by continued fractions; null when
+ * there is none. A positive ratio never repeats after zero windows, so a 0/1 convergent is not a period.
+ */
 function periodDenominator(ratio: number, limit: number): number | null {
   let [h0, h1, k0, k1] = [0, 1, 1, 0];
   let x = ratio;
@@ -175,7 +178,7 @@ function periodDenominator(ratio: number, limit: number): number | null {
     [h0, h1] = [h1, a * h1 + h0];
     [k0, k1] = [k1, a * k1 + k0];
     if (k1 > limit) return null;
-    if (Math.abs(k1 * ratio - h1) < 1e-9) return k1;
+    if (h1 > 0 && Math.abs(k1 * ratio - h1) < 1e-9) return k1;
     const frac = x - a;
     if (frac < 1e-15) return null;
     x = 1 / frac;

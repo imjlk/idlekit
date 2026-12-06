@@ -336,6 +336,9 @@ describe("analysis correctness follow-ups", () => {
     const coarse = parseStochasticSpec({ events: [{ id: "rush", windowSec: 300, chance: 1, durationSec: 30, incomeMultiplier: 3 }] });
     expect(countStochasticOutcomes(coarse, 1, { dt: 60, ticks: 500 }).meanFactor).toBeCloseTo(1.4, 12);
     expect(expectedStochasticIncomeFactor(coarse, 60)).toBeCloseTo(1.4, 12);
+    // A window far longer than the swept ticks boosts only the first tick, not every tick.
+    const rare = parseStochasticSpec({ events: [{ id: "eclipse", windowSec: 1e10, chance: 1, durationSec: 1, incomeMultiplier: 3 }] });
+    expect(expectedStochasticIncomeFactor(rare, 1)).toBeCloseTo(1 + 2 / 1_000_000, 12);
     // A random mix: the draw-averaged mean converges to the expectation.
     const mixed = parseStochasticSpec({
       crit: { chance: 0.1, multiplier: 5 },
