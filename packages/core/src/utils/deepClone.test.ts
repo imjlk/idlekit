@@ -65,6 +65,42 @@ test("classes with private fields clone through the DEEP_CLONE hook", () => {
   expect(counter.count).toBe(1);
 });
 
+test("a DEEP_CLONE hook registers its copy before cloning references back to itself", () => {
+  class Link {
+    #id: string;
+    next: Link | null = null;
+    constructor(id: string) { this.#id = id; }
+    get id(): string { return this.#id; }
+    [DEEP_CLONE](clone: <V>(value: V) => V, register: <C extends object>(copy: C) => C): Link {
+      const out = register(new Link(this.#id));
+      out.next = clone(this.next);
+      return out;
+    }
+  }
+  const loop = new Link("a");
+  loop.next = loop;
+  const pair = new Link("b");
+  pair.next = new Link("c");
+  pair.next.next = pair;
+  const copy = deepClonePreservingPrototype({ loop, pair });
+  expect(copy.loop).not.toBe(loop);
+  expect(copy.loop.next).toBe(copy.loop);
+  expect(copy.loop.id).toBe("a");
+  expect(copy.pair.next!.next).toBe(copy.pair);
+  expect(copy.pair.next!.id).toBe("c");
+
+  // A hook that recurses into itself without registering gets a clear error, not a stack overflow.
+  class Unregistered {
+    self: Unregistered = this;
+    [DEEP_CLONE](clone: <V>(value: V) => V): Unregistered {
+      const out = new Unregistered();
+      out.self = clone(this.self);
+      return out;
+    }
+  }
+  expect(() => deepClonePreservingPrototype(new Unregistered())).toThrow("register");
+});
+
 test("cloned dates and regular expressions keep their identity as collection keys", () => {
   class CompletionDate extends Date {}
   const date = new CompletionDate(1000);

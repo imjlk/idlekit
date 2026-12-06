@@ -3,19 +3,22 @@ type CloneMap = WeakMap<object, object>;
 /**
  * A method under this symbol returns a clone of its object. `deepClonePreservingPrototype`
  * calls it instead of copying own properties, so a class with `#private` fields (which
- * reflection cannot copy) can still be cloned. The argument clones nested values within
- * the same graph, keeping shared references shared; a Map or Set it returns is filled when
- * the outer clone finishes.
+ * reflection cannot copy) can still be cloned. `clone` clones nested values within the same
+ * graph, keeping shared references shared; a Map or Set it returns is filled when the outer
+ * clone finishes. A hook whose fields can lead back to its own object allocates the copy,
+ * passes it to `register`, and only then calls `clone`, so the cycle resolves to that copy.
  */
 export const DEEP_CLONE: unique symbol = Symbol.for("idlekit.deepClone");
 
-export type DeepCloneable = { [DEEP_CLONE](clone: <V>(value: V) => V): unknown };
+export type DeepCloneable = {
+  [DEEP_CLONE](clone: <V>(value: V) => V, register: <C extends object>(copy: C) => C): unknown;
+};
 
 type PendingCollection =
   | Readonly<{ kind: "map"; out: Map<unknown, unknown>; entries: readonly (readonly [unknown, unknown])[] }>
   | Readonly<{ kind: "set"; out: Set<unknown>; members: readonly unknown[] }>;
 
-type CloneContext = { seen: CloneMap; pending: PendingCollection[] };
+type CloneContext = { seen: CloneMap; pending: PendingCollection[]; hooksRunning: WeakSet<object> };
 
 /**
  * Deep clone that preserves object prototypes and property descriptors.
@@ -30,7 +33,7 @@ type CloneContext = { seen: CloneMap; pending: PendingCollection[] };
  * - Cycles are supported via WeakMap.
  */
 export function deepClonePreservingPrototype<T>(input: T): T {
-  const context: CloneContext = { seen: new WeakMap(), pending: [] };
+  const context: CloneContext = { seen: new WeakMap(), pending: [], hooksRunning: new WeakSet() };
   const out = cloneAny(input, context);
   // Keys resolve after the whole graph is cloned, so a key reached later as a value maps to its clone.
   const key = (value: unknown) => (value !== null && typeof value === "object" ? context.seen.get(value) ?? value : value);
@@ -77,9 +80,18 @@ function cloneAny<T>(value: T, context: CloneContext): T {
   if (cached) return cached as T;
   if (isIdentityOnly(value)) return value;
   if (hasCloneHook(value)) {
-    const hooked = value[DEEP_CLONE](<V>(nested: V) => cloneAny(nested, context)) as object;
-    seen.set(value, hooked);
-    return hooked as T;
+    if (context.hooksRunning.has(value)) {
+      throw new TypeError("A DEEP_CLONE hook reached its own object before it called register(copy); register the copy before cloning fields that refer back to it");
+    }
+    context.hooksRunning.add(value);
+    try {
+      const register = <C extends object>(copy: C): C => { seen.set(value, copy); return copy; };
+      const hooked = value[DEEP_CLONE](<V>(nested: V) => cloneAny(nested, context), register) as object;
+      seen.set(value, hooked);
+      return hooked as T;
+    } finally {
+      context.hooksRunning.delete(value);
+    }
   }
 
   const out = emptyClone(value, context);
