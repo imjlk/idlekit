@@ -6,28 +6,28 @@ English version: [toolchain.md](./toolchain.md)
 
 ## Pin
 
-2026-11-01에 registry metadata를 확인했다. 버전은 exact다. `ttsc` pin은 `0.34.3`이고 `@ttsc/graph`, `@ttsc/lint`, `@ttsc/unplugin`은 `ttsc@^0.34.3`을 peer로 둔다. `@ttsc/evidence`는 `@ttsc/lint@>=0.31.0`을 peer로 둔다. `ttsc@0.34.3`의 peer는 `typescript@>=6.0.0 || >=7.1.0-0`이고 `7.0.2`가 이 범위를 만족한다.
+2026-12-06에 registry metadata를 확인했다. 버전은 exact다. `ttsc` pin은 `0.39.2`이고 `@ttsc/graph`, `@ttsc/lint`, `@ttsc/unplugin`은 `ttsc@^0.39.2`를 peer로 둔다. `@ttsc/evidence`는 `@ttsc/lint@>=0.31.0`을 peer로 둔다. `ttsc@0.39.2`의 peer는 `typescript@>=6.0.0 || >=7.1.0-0`이고 `7.0.2`가 이 범위를 만족한다.
 
 | 패키지 | Pin | 이유 |
 |---|---|---|
-| `ttsc`, `@ttsc/lint`, `@ttsc/evidence`, `@ttsc/graph`, `@ttsc/unplugin` | `0.34.3` | Graph와 unplugin peer에 맞춘 같은 release 버전이다. |
+| `ttsc`, `@ttsc/lint`, `@ttsc/evidence`, `@ttsc/graph`, `@ttsc/unplugin` | `0.39.2` | Graph와 unplugin peer에 맞춘 같은 release 버전이다. |
 | `typescript` | `7.0.2` | tooling용 npm `typescript`. `ttsc version`이 이 버전을 보고한다. 이 패키지를 설치해도 `ttsc`가 TypeScript 5 `tsc`로 돌아가지 않는다. |
-| `typia` | `15.2.2` | `@ttsc/graph@0.34.3`의 `typia@^15.1.0` 범위 안이다. typia `15.2`는 `ttsc@>=0.34.1`을 peer로 둔다. core runtime dependency이기도 하다. |
-| Bun | `1.4.4` | root `packageManager`. CI workflow도 같은 pin이다. 개발용 pin일 뿐이며 배포 패키지의 `engines.bun`은 계속 `>=1.4.2`다. `1.4.4`에서는 아래에 설명한 `directory mismatch` stderr 잡음이 나오지 않는다. |
-| Node launcher | `>=22.15.0` | `ttsc@0.34.3`의 `engines.node`. CI smoke는 `26.11.1`을 쓴다. |
+| `typia` | `15.5.0` | `@ttsc/graph@0.39.2`의 `typia@^15.1.0` 범위 안이다. typia `15.5`는 `ttsc@>=0.38.0`을 peer로 둔다. core runtime dependency이기도 하다. |
+| Bun | `1.4.5` | root `packageManager`. CI workflow도 같은 pin이다. 개발용 pin일 뿐이며 배포 패키지의 `engines.bun`은 계속 `>=1.4.2`다. `1.4.4` 이후로는 아래에 설명한 `directory mismatch` stderr 잡음이 나오지 않는다. |
+| Node launcher | `>=22.15.0` | `ttsc@0.39.2`의 `engines.node`. CI smoke는 `26.11.1`을 쓴다. |
 | Publish Node | `26.11.1` | release workflow. `publish:gate`와 패키지 prepack이 ttsc를 실행하므로 CI와 같은 Node다. |
 
 `fixtures/toolchain/baseline.json`은 `265c6ed`의 읽기 전용 스냅샷이다 (`typescript` `^5.8.3`, typia `^9.7.2`, CI Bun `1.3.9`, ttsc 없음). `fixtures/toolchain/pins.json`이 이번 pin이다. `ttsc` 설치 실패를 `tsc`나 `tsx`로 다시 시도하지 않는다.
 
 `ttsc version`은 ttsc 패키지와 해석된 TypeScript-Go 버전을 함께 출력한다. native compiler와 묶인 Go는 `@ttsc/<platform>-<arch>`에 있다. Graph는 별도 native 패키지 `@ttsc/graph-<platform>-<arch>`에 있으며 `@ttsc/graph`의 공개 `resolveGraphBinary` API로 찾는다. `TTSC_GRAPH_BINARY`와 `TTSC_GO_BINARY`는 비어 있거나 각각의 pin된 native 패키지를 가리켜야 한다. `toolchain:doctor`는 다른 경로를 거절하고, native Graph 패키지 누락은 진단 결과의 실패로 보고한다. Smoke는 `TTSC_TTSX_BINARY`도 지운다.
 
-Bun `1.4.2`와 `1.4.4`는 Node 호환 `process.version`을 보고하지만 `node:module.registerHooks`는 없다. `@ttsc/lint`는 경로가 `.js`로 끝나면 `process.execPath`로 `ttsx.js`를 실행해 `lint.config.ts`를 평가한다. `bun-register` 아래 그 실행 파일은 Bun이고 평가는 exit 1이다. `tools/ttsx-under-node`에는 `.js` 확장이 없어서 lint 패키지가 그 스크립트를 직접 실행하고, 스크립트는 실제 `node`로 `ttsc/lib/launcher/ttsx.js`를 `exec`한다. Windows에서는 `TTSC_TTSX_BINARY`에 Bun이 설치한 `node_modules/.bin/ttsx.exe` shim을 쓴다. Node가 직접 실행할 수 있는 파일이며, shell이 필요한 `.cmd` launcher의 직접 spawn 실패를 피한다. `bun-preload` fixture는 `TTSC_TTSX_BINARY`를 현재 플랫폼의 런처로 둔다. 제품 코드는 계속 Bun에서 돈다. 이것은 `tsc`나 `tsx` 폴백이 아니다.
+Bun `1.4.2`부터 `1.4.5`까지는 Node 호환 `process.version`을 보고하지만 `node:module.registerHooks`는 없다. `@ttsc/lint`는 경로가 `.js`로 끝나면 `process.execPath`로 `ttsx.js`를 실행해 `lint.config.ts`를 평가한다. `bun-register` 아래 그 실행 파일은 Bun이고 평가는 exit 1이다. `tools/ttsx-under-node`에는 `.js` 확장이 없어서 lint 패키지가 그 스크립트를 직접 실행하고, 스크립트는 실제 `node`로 `ttsc/lib/launcher/ttsx.js`를 `exec`한다. Windows에서는 `TTSC_TTSX_BINARY`에 Bun이 설치한 `node_modules/.bin/ttsx.exe` shim을 쓴다. Node가 직접 실행할 수 있는 파일이며, shell이 필요한 `.cmd` launcher의 직접 spawn 실패를 피한다. `bun-preload` fixture는 `TTSC_TTSX_BINARY`를 현재 플랫폼의 런처로 둔다. 제품 코드는 계속 Bun에서 돈다. 이것은 `tsc`나 `tsx` 폴백이 아니다.
 
 ## 명령
 
 | Script | 실행 |
 |---|---|
-| `toolchain:doctor` | pin, Bun `1.4.4`, Node 하한, native binary, 묶인 Go, binary override |
+| `toolchain:doctor` | pin, Bun `1.4.5`, Node 하한, native binary, 묶인 Go, binary override |
 | `toolchain:prepare` | typia·evidence fixture에 대한 `ttsc prepare`, 이어서 `ttsc cache paths --json` |
 | `toolchain:smoke` | doctor와 아래 fixture 표 |
 
@@ -100,6 +100,8 @@ Evidence와 inventory는 속일 의도가 없는 작성자의 drift를 잡는다
 
 gate를 속이려고 작성한 테스트 코드에 대한 sandbox는 아니다. 테스트는 개발자 권한으로 실행된다. `node:vm`이나 `Reflect`로 코드를 평가하거나, detached process를 띄우거나, 자기 reporter 출력을 다시 쓸 수 있다. 이 경우는 테스트 소스 코드 리뷰가 담당한다. source lock은 최선 노력의 방어로 남기며 보안 경계가 아니다. 적대적인 테스트 코드를 전제로 한 지적은 `evidence:check`의 범위 밖이다.
 
+
+2026-12-06 업데이트: 개발용 Bun pin을 `1.4.4`에서 보안 release인 `1.4.5`로 올린다. ttsc와 plugin은 `0.34.3`에서 `0.39.2`로, typia와 transitive `@typia/*` 패키지는 `15.2.2`에서 `15.5.0`으로 올린다. typia `15.5`는 `ttsc@>=0.38.0`을 peer로 둔다. TypeScript는 `7.0.2`를 유지한다. bundled Go는 darwin/arm64에서 `go1.27.4`다. Bun `1.4.5`에도 `node:module.registerHooks`가 없으므로 `tools/ttsx-under-node`는 유지한다. `engines.bun`은 `>=1.4.2`로 유지한다. 다시 생성한 contract는 기록된 typia 버전과 source hash만 바뀐다. schema 본문은 byte 단위로 같다. `examples/bench/perf-baseline.json`에는 이 변경의 CI 실행에서 얻은 Linux x64 Bun `1.4.5` 항목을 추가했다.
 
 2026-11-04 업데이트: `directory mismatch` stderr 줄을 없애려고 개발용 Bun pin을 `1.4.2`에서 `1.4.4`로 올린다. `engines.bun`은 `>=1.4.2`로 유지한다. `bench:sim:check`는 같은 Bun 버전의 baseline끼리만 비교하므로 `examples/bench/perf-baseline.json`에 Linux x64 Bun `1.4.4` 항목을 추가했다. macOS arm64 항목은 아직 Bun `1.4.2`이므로 그 호스트에서 `bun run bench:sim:baseline`으로 갱신해야 한다.
 

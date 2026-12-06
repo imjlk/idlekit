@@ -160,7 +160,8 @@ describe("advanced analysis commands", () => {
     for (const command of ["optimize", "sensitivity"]) {
       const failed = runCliFailure([command, input, "--spec", study, "--max-runs", "4"]);
       expect(failed.exitCode).not.toBe(0);
-      expect(failed.stderr).toContain("Design path initial.wallet.amount is not a number or numeric string");
+      // Scenario validation reads the money notation simulate reads, so the study is never planned.
+      expect(failed.stderr).toContain("initial.wallet.amount must be a decimal, scientific or two-letter suffix amount");
     }
   });
 

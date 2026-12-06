@@ -238,5 +238,12 @@
       }
     ]
   },
+  "scenarioSections": {
+    "meta": {
+      "tags": [
+        "engine-integration"
+      ]
+    }
+  },
   "notes": []
 }

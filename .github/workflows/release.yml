@@ -38,7 +38,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Find pending changesets
         id: changesets
@@ -67,12 +67,12 @@ jobs:
         if: steps.changesets.outputs.pending == 'true'
         uses: ./.github/actions/cargo-binstall
         with:
-          sampo-github-action: "0.22.1"
+          sampo-github-action: "0.23.1"
 
       # release is nonpublishing; auto can publish. CI's changesets job dry-runs this same action.
       - name: Prepare versions and changelogs
         if: steps.changesets.outputs.pending == 'true'
-        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
+        uses: bruits/sampo/crates/sampo-github-action@398deb5d896322a8aff40cbf2af6bd4fe17c243e # action 0.23.1, core 0.22.0
         with:
           command: release
         env:
@@ -147,7 +147,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       # A push to the head of main publishes manifest versions npm lacks; only a merged release
       # PR changes them. A manual run replans the current main and fails when it cannot publish.
@@ -199,7 +199,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
 
       - name: Setup Node (publish only)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -208,14 +208,14 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
-      # sampo 0.24.1 is built on sampo-core 0.20.1, the core in the pinned Sampo action.
+      # sampo 0.26.0 is built on sampo-core 0.22.0, the core in the pinned Sampo action.
       - name: Install pinned publish tools
-        run: npm install -g npm@12.2.0 sampo@0.24.1
+        run: npm install -g npm@12.2.0 sampo@0.26.0
 
       - name: Install pinned cargo-binstall
         uses: ./.github/actions/cargo-binstall
         with:
-          sampo-github-action: "0.22.1"
+          sampo-github-action: "0.23.1"
 
       - name: Install
         run: bun install --frozen-lockfile
@@ -266,7 +266,7 @@ jobs:
         run: bun tools/package-manifest.ts hold
 
       - name: Publish merged versions
-        uses: bruits/sampo/crates/sampo-github-action@dc653d6ac85c45f139b0af898fb2dd1507f3fcd8 # action 0.22.1, core 0.20.1
+        uses: bruits/sampo/crates/sampo-github-action@398deb5d896322a8aff40cbf2af6bd4fe17c243e # action 0.23.1, core 0.22.0
         with:
           command: publish
           create-github-release: "true"
