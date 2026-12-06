@@ -1,6 +1,5 @@
 import { resolve } from "path";
-
-export const releaseWorkspaces = ["packages/money", "packages/core", "packages/cli"] as const;
+import { RELEASE_PACKAGES } from "./release-packages";
 
 type Lockfile = Record<string, unknown> & { workspaces: Record<string, Record<string, unknown>> };
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,7 +43,7 @@ export async function refreshReleaseLockfile(snapshot: string | Uint8Array, proj
   try {
     run([process.execPath, "install", "--lockfile-only", "--ignore-scripts"], projectRoot);
     const versions: Record<string, string> = {};
-    for (const workspace of releaseWorkspaces) {
+    for (const workspace of RELEASE_PACKAGES) {
       const manifest = await Bun.file(resolve(projectRoot, workspace, "package.json")).json();
       if (typeof manifest.version !== "string") throw new Error(`Missing version in ${workspace}/package.json`);
       versions[workspace] = manifest.version;

@@ -26,8 +26,6 @@ Compatibility fixtures live under `fixtures/compat/v1/`.
 
 ## Simulation conformance
 
-`packages/core/src/testkit/conformance.ts` and `packages/money/src/testkit/compareAmounts.ts` are test-only. Package barrels do not export them, and production builds exclude `src/testkit`.
-
 The test seed drives case generation. `gameSeedForCase` derives the game RNG seed from that test seed without consuming the generator. Reports store `conformanceGeneratorVersion` (`1`), both seeds, engine, model, strategy, and tick schedule. A failure shrinks toward a smaller value and can be replayed from `fixtures/conformance/shrink-gap.json`.
 
 Graph does not see the JSON fixture, the workflow file, or the package script string. Those are unobserved dynamic edges. Query `runScenario`, `conformanceGeneratorVersion`, and `compareAmounts` in source before editing the helpers.

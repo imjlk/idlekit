@@ -26,22 +26,14 @@ npm/@idlekit/cli: patch
 Short user-facing summary.
 ```
 
-### Package keys
-
-Use only these package keys:
-
-- `npm/@idlekit/money`
-- `npm/@idlekit/core`
-- `npm/@idlekit/cli`
-
 ### Versioning policy
 
 - `patch`: non-breaking fixes and additive UX improvements
 - `minor`: additive public capabilities
-- `major`: breaking changes
 
-Current policy: do not ship `major` bumps during v1. If a breaking change becomes necessary,
-prepare a migration path and deprecation plan first.
+If a breaking change becomes necessary, prepare a migration path and deprecation plan first.
+
+`tools/changesets.test.ts` checks the package keys, the bump level, the note, and the folder contents.
 
 ## Files
 
