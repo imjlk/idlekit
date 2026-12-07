@@ -2,7 +2,7 @@
 
 영어 버전: [development-graph.md](./development-graph.md)
 
-그래프 작업 순서는 [AGENTS.md](../AGENTS.md)에 있다. `bun run graph:check`(`tools/graph-preflight.ts`)가 로컬 `ttsc-graph` 서버의 gate이고, `tools/graph-query.ts`가 조회 wrapper다.
+`bun run graph:check`(`tools/graph-preflight.ts`)가 로컬 `ttsc-graph` 서버의 gate이고, `tools/graph-query.ts`가 조회 wrapper다. agent client에서 쓰려면 `.mcp.json.example`이나 `.codex/config.toml.example`을 프로젝트 로컬 설정으로 복사한다.
 
 ## 미관측
 

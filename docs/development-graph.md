@@ -2,7 +2,7 @@
 
 Korean version: [development-graph_ko.md](./development-graph_ko.md)
 
-The graph workflow is in [AGENTS.md](../AGENTS.md). `bun run graph:check` (`tools/graph-preflight.ts`) is the gate for the local `ttsc-graph` server, and `tools/graph-query.ts` is the query wrapper.
+`bun run graph:check` (`tools/graph-preflight.ts`) is the gate for the local `ttsc-graph` server, and `tools/graph-query.ts` is the query wrapper. To use the server from an agent client, copy `.mcp.json.example` or `.codex/config.toml.example` into the project-local config.
 
 ## Unobserved
 
