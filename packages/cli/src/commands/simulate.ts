@@ -34,6 +34,7 @@ import {
   chartOptions,
   checkChartTargets,
   chartTrace,
+  chartedRun,
   createChartData,
   progressionChart,
   writeChartArtifacts,
@@ -338,7 +339,7 @@ export default defineCommand({
         })
       : undefined;
     const run = runScenario(
-      charting ? { ...effectiveScenario, run: { ...effectiveScenario.run, ...charting.run } } : effectiveScenario,
+      charting ? { ...effectiveScenario, run: chartedRun(effectiveScenario.run, charting) } : effectiveScenario,
     );
     const netWorth = effectiveScenario.model.netWorth?.(effectiveScenario.ctx, run.end) ?? run.end.wallet.money;
     const totalElapsedSec = priorElapsedSec + (offlineRun ? runElapsedSec(offlineRun) : 0) + runElapsedSec(run);

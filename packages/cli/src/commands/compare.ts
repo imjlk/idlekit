@@ -39,6 +39,7 @@ import {
   chartMaxPoints,
   chartOptions,
   chartTrace,
+  chartedRun,
   createChartData,
   progressionChart,
   writeChartArtifacts,
@@ -244,7 +245,7 @@ function measureScenario<N>(args: {
         until: runInput.run.until,
       })
     : undefined;
-  const run = runScenario(charting ? { ...runInput, run: { ...runInput.run, ...charting.run } } : runInput);
+  const run = runScenario(charting ? { ...runInput, run: chartedRun(runInput.run, charting) } : runInput);
   const endWorth = runInput.model.netWorth?.(runInput.ctx, run.end) ?? run.end.wallet.money;
   const valued = runInput.model.netWorth;
   const progression: ProgressionChartData | undefined = charting && args.chartMaxPoints !== undefined

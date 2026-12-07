@@ -64,4 +64,22 @@ describe("display decimal policy", () => {
       "- A: ``x`1.23456789012345`` and `0.30000000000000004` then 0.3 and ` unclosed 0.3",
     );
   });
+
+  it("keeps an inline code span that continues across line breaks within one block", () => {
+    const span = ["`value", "0.30000000000000004", "`"].join("\n");
+    expect(displayDecimalsInMarkdown(span)).toBe(span);
+    const paragraph = ["Set ``a", "0.30000000000000004`` then", "0.30000000000000004"].join("\n");
+    expect(displayDecimalsInMarkdown(paragraph)).toBe(["Set ``a", "0.30000000000000004`` then", "0.3"].join("\n"));
+  });
+
+  it("does not pair backticks across a blank line, a list item, a heading, or a table row", () => {
+    const blank = ["` open", "", "0.30000000000000004 `"].join("\n");
+    expect(displayDecimalsInMarkdown(blank)).toBe(["` open", "", "0.3 `"].join("\n"));
+    const list = ["- ` open", "- 0.30000000000000004 `"].join("\n");
+    expect(displayDecimalsInMarkdown(list)).toBe(["- ` open", "- 0.3 `"].join("\n"));
+    const heading = ["## ` open", "0.30000000000000004 `"].join("\n");
+    expect(displayDecimalsInMarkdown(heading)).toBe(["## ` open", "0.3 `"].join("\n"));
+    const table = ["| ` a | 0.30000000000000004 |", "| b ` | 0.30000000000000004 |"].join("\n");
+    expect(displayDecimalsInMarkdown(table)).toBe(["| ` a | 0.3 |", "| b ` | 0.3 |"].join("\n"));
+  });
 });

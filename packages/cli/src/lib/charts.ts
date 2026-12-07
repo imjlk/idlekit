@@ -117,6 +117,18 @@ export function chartTrace<S extends Readonly<{ t: number }>>(args: Readonly<{
 }
 
 /**
+ * The run settings for a charted run. The chart replaces any report trace (`outputs.report.includeTrace`): a
+ * known step count gets the chart's own interval, and an until-only run gets none, because its `until` sampler
+ * already buffers a bounded set of states. Charted commands do not print the report trace.
+ */
+export function chartedRun<R extends Readonly<{ trace?: unknown }>, S>(
+  run: R,
+  plan: ChartTracePlan<S>,
+): Omit<R, "trace" | keyof ChartTracePlan<S>["run"]> & ChartTracePlan<S>["run"] {
+  return { ...run, trace: undefined, ...plan.run };
+}
+
+/**
  * Keeps every `stride`-th offered state in time order. When the buffer reaches twice `budget`, it drops every
  * other kept state and doubles the stride, so it holds at most `2 * budget` states for any run length.
  */

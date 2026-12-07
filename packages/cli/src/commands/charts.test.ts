@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import { symlink } from "fs/promises";
 import { resolve } from "path";
 import Ajv2020 from "ajv/dist/2020";
+import { chartTrace, chartedRun } from "../lib/charts";
 import {
   createTempDir,
   pathExists,
@@ -135,6 +136,21 @@ describe("chart outputs and decision hints", () => {
     expect(times.at(-1)).toBe(experience.end.t);
     // The second day's block starts where the first offline gap ends.
     expect(times).toContain(86_400);
+  });
+
+  it("replaces a report trace with the chart's own sampling", () => {
+    type S = { t: number };
+    const reportTrace = { everySteps: 1, keepActionsLog: true };
+    const until = (state: S) => state.t >= 10;
+    const untilOnly = chartTrace<S>({ durationSec: undefined, stepSec: 1, maxPoints: 8, until });
+    const untilRun = chartedRun({ stepSec: 1, until, trace: reportTrace }, untilOnly);
+    // The until-only sampler buffers states itself; an inherited trace would keep every state as well.
+    expect(untilRun.trace).toBeUndefined();
+    expect(untilRun.until).toBe(untilOnly.run.until);
+    const known = chartTrace<S>({ durationSec: 100, stepSec: 1, maxPoints: 8 });
+    const knownRun = chartedRun({ stepSec: 1, durationSec: 100, trace: reportTrace }, known);
+    expect(knownRun.trace).toEqual({ everySteps: known.everySteps!, keepActionsLog: false });
+    expect(knownRun.durationSec).toBe(100);
   });
 
   it("bounds the chart trace of an until-only run", async () => {
