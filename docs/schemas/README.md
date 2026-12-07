@@ -36,8 +36,8 @@ Engine integration documents (not CLI `_meta` outputs): `engine-params.v1.schema
 
 ## Notes
 
-- Schemas apply to `--format json` outputs
-- Every JSON output includes reproducibility metadata in `_meta`
+- Schemas apply to `--format json` outputs, except `chart-data.v1.schema.json`, which describes the `--chart-data-out` file
+- Every `--format json` output includes reproducibility metadata in `_meta`; chart data files do not
 - `_meta` typically includes `command`, `contractVersion`, `schemaRef`, `cliVersion`, `gitSha`, `pluginDigest`, and scenario or telemetry hashes
 - `simulate`, `experience`, `ltv`, and `evaluate` may add optional `effectiveRunHash`, `effectiveEngine`, and `stageScope`. Those fields are not required. `scenarioHash` stays the original scenario object.
 - Replay artifacts require `runId`, `seed`, `scenarioHash`, `gitSha`, `pluginDigest`, and `resultHash` inside their replay verification block

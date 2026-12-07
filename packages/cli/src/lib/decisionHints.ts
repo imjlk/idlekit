@@ -137,6 +137,8 @@ export type ExperienceHintInput = Readonly<{
   session: Readonly<{ budgetStops: number; lostRewardSec: number; offlineElapsedSec: number }>;
   endNetWorthLog10?: number;
   monteCarlo?: Readonly<{
+    /** Draws in the Monte Carlo summary. The pacing and growth readings come from one seeded session. */
+    draws?: number;
     firstVisible: Readonly<{
       accounting: Readonly<{ rightCensored: number; failed: number; unsupported: number }>;
       population: Readonly<{ status: string }>;
@@ -210,10 +212,15 @@ export function experienceDecisionHints(input: ExperienceHintInput): DecisionHin
       risks.push(`The offline cap or decay discarded ${fmt(lost * 100)}% of offline time (${sec(input.session.lostRewardSec)} of ${sec(input.session.offlineElapsedSec)}); returning players may feel under-rewarded.`);
     }
   }
-  if (input.endNetWorthLog10 !== undefined && !Number.isFinite(input.endNetWorthLog10)) {
+  // log10 of a zero net worth is -Infinity. Only +Infinity or NaN means the engine left its finite range.
+  if (input.endNetWorthLog10 !== undefined && (Number.isNaN(input.endNetWorthLog10) || input.endNetWorthLog10 === Number.POSITIVE_INFINITY)) {
     risks.push("End net worth left the finite range of the engine; use a big-number engine before reading late-game values.");
   }
   if (input.monteCarlo) {
+    const draws = input.monteCarlo.draws;
+    if (draws !== undefined && draws > 1) {
+      risks.push(`Pacing and growth hints read one seeded session; the Monte Carlo summary covers all ${draws} draws.`);
+    }
     const accounting = input.monteCarlo.firstVisible.accounting;
     const unresolved = accounting.rightCensored + accounting.failed + accounting.unsupported;
     if (unresolved > 0) {
@@ -237,8 +244,16 @@ export type CompareHintResult = Readonly<{ metric: string; better?: unknown }>;
 
 export type CompareWarning = Readonly<{ code: string; metrics: readonly string[]; message: string }>;
 
-/** Hints for A/B compare reports, from KPI rows and the comparison warnings. */
-export function compareDecisionHints(args: Readonly<{ rows: readonly CompareKpiRow[]; warnings: readonly CompareWarning[] }>): DecisionHints {
+/**
+ * Hints for A/B compare reports, from KPI rows and the comparison warnings.
+ * `samples` is the fewest seeded runs behind a ranked KPI on either side (default 1). A lead from one seeded run
+ * per side can be seed noise, so the hint asks for more seeds instead of recommending a side.
+ */
+export function compareDecisionHints(args: Readonly<{
+  rows: readonly CompareKpiRow[];
+  warnings: readonly CompareWarning[];
+  samples?: number;
+}>): DecisionHints {
   const bottlenecks: string[] = [];
   const adjustments: string[] = [];
   const risks: string[] = [];
@@ -255,15 +270,24 @@ export function compareDecisionHints(args: Readonly<{ rows: readonly CompareKpiR
   for (const row of aWins) {
     bottlenecks.push(`B trails A on \`${row.metric}\` (${row.preference} is better): ${row.a ?? "n/a"} → ${row.b ?? "n/a"} (${change(row)}).`);
   }
+  const samples = Math.max(1, Math.floor(args.samples ?? 1));
+  const scope = samples > 1 ? `over ${samples} draws per side` : "in one seeded run per side";
+  const rerun = "rerun both scenarios with other `--seed` values (and more `--draws` for design metrics)";
+  const lead = (side: "A" | "B", wins: readonly CompareKpiRow[]) =>
+    `${side} leads on ${wins.length} of ${args.rows.length} KPI(s) (${wins.map((row) => `\`${row.metric}\` ${change(row)}`).join(", ")}) ${scope}.`;
   if (args.warnings.some((warning) => warning.metrics.length > 0)) {
     adjustments.push("Repeat the flagged measurements under matching conditions before choosing a scenario.");
   } else if (args.rows.length > 0) {
     if (aWins.length && bWins.length) {
-      adjustments.push(`A leads on ${listMetrics(aWins)}. B leads on ${listMetrics(bWins)}. Choose the scenario that improves your primary KPI.`);
+      adjustments.push(`A leads on ${listMetrics(aWins)}. B leads on ${listMetrics(bWins)}. Choose the scenario that improves your primary KPI${samples > 1 ? "" : `; these readings are ${scope}, so ${rerun} first`}.`);
     } else if (bWins.length) {
-      adjustments.push(`B wins ${bWins.length} of ${args.rows.length} KPI(s) (${bWins.map((row) => `\`${row.metric}\` ${change(row)}`).join(", ")}). Move toward B.`);
+      adjustments.push(samples > 1
+        ? `${lead("B", bWins)} Move toward B if those KPIs match the design intent.`
+        : `${lead("B", bWins)} A single seed can be noise: ${rerun} before moving toward B.`);
     } else if (aWins.length) {
-      adjustments.push(`A wins ${aWins.length} of ${args.rows.length} KPI(s). Keep A.`);
+      adjustments.push(samples > 1
+        ? `${lead("A", aWins)} Keep A unless another KPI matters more for the design intent.`
+        : `${lead("A", aWins)} A single seed can be noise: ${rerun} before settling on A.`);
     } else {
       adjustments.push(`Neither side leads (${aWins.length} A, ${bWins.length} B, ${ties.length} tie). Choose by the KPI that matters most for the design intent, or narrow the difference with \`idk experiment\`.`);
     }
@@ -318,16 +342,25 @@ export function experimentDecisionHints(input: ExperimentHintInput): DecisionHin
       .filter((row) => row.metricId === metricId && row.status === "observed" && row.elasticity !== null)
       .map((row) => ({ row, e: Number(row.elasticity) }))
       .filter((entry) => Number.isFinite(entry.e));
-    const strongest = [...observed].sort((a, b) => Math.abs(b.e) - Math.abs(a.e) || (a.row.candidateId < b.row.candidateId ? -1 : a.row.candidateId > b.row.candidateId ? 1 : 0))[0];
-    if (!strongest) continue;
-    const base = valueOf("baseline", metricId);
-    const probe = valueOf(strongest.row.candidateId, metricId);
-    const change = relativeChange(base?.value, probe?.value);
-    const objective = input.objectives?.find((entry) => entry.metricId === metricId);
-    const verdict = objective && (strongest.row.direction === "higher" || strongest.row.direction === "lower")
-      ? `, ${strongest.row.direction === objective.sense ? "better" : "worse"} for objective \`${objective.id}\``
-      : "";
-    adjustments.push(`\`${metricId}\` responds most to \`${strongest.row.dimensionId}\`: probe \`${strongest.row.candidateId}\` moved it ${strongest.row.direction}${verdict} (${base?.value ?? "n/a"} → ${probe?.value ?? "n/a"}${change !== null ? `, ${pct(change)}` : ""}; local elasticity ${fmt(strongest.e)}).`);
+    // A lever moves the metric. A probe that breaks a constraint is reported under Bottlenecks, never recommended.
+    const violates = (candidateId: string) =>
+      (input.candidates.find((candidate) => candidate.id === candidateId)?.constraintViolations.length ?? 0) > 0;
+    const moving = observed.filter((entry) => entry.e !== 0);
+    const admissible = moving.filter((entry) => !violates(entry.row.candidateId));
+    const strongest = [...admissible].sort((a, b) => Math.abs(b.e) - Math.abs(a.e) || (a.row.candidateId < b.row.candidateId ? -1 : a.row.candidateId > b.row.candidateId ? 1 : 0))[0];
+    if (strongest) {
+      const base = valueOf("baseline", metricId);
+      const probe = valueOf(strongest.row.candidateId, metricId);
+      const change = relativeChange(base?.value, probe?.value);
+      const objective = input.objectives?.find((entry) => entry.metricId === metricId);
+      const verdict = objective && (strongest.row.direction === "higher" || strongest.row.direction === "lower")
+        ? `, ${strongest.row.direction === objective.sense ? "better" : "worse"} for objective \`${objective.id}\``
+        : "";
+      adjustments.push(`\`${metricId}\` responds most to \`${strongest.row.dimensionId}\`: probe \`${strongest.row.candidateId}\` moved it ${strongest.row.direction}${verdict} (${base?.value ?? "n/a"} → ${probe?.value ?? "n/a"}${change !== null ? `, ${pct(change)}` : ""}; local elasticity ${fmt(strongest.e)}).`);
+    } else if (moving.length > 0) {
+      const blocked = [...new Set(moving.map((entry) => `\`${entry.row.dimensionId}\``))];
+      bottlenecks.push(`\`${metricId}\` moved only for probes that violate a constraint (${blocked.join(", ")}); no lever is recommended for it.`);
+    }
     const flat = observed.filter((entry) => entry.e === 0).map((entry) => `\`${entry.row.dimensionId}\``);
     if (flat.length > 0) bottlenecks.push(`\`${metricId}\` did not move for ${[...new Set(flat)].join(", ")}; those probes are not levers for it at this horizon.`);
   }

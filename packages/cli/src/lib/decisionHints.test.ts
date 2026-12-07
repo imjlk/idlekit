@@ -99,6 +99,35 @@ describe("decision hints", () => {
     expect(hints.risks).toEqual(["`custom` could not be ranked."]);
   });
 
+  it("reads a zero end net worth as zero, not as an overflow", () => {
+    expect(experienceDecisionHints({ ...QUIET, endNetWorthLog10: Number.NEGATIVE_INFINITY }).risks).toEqual([]);
+    expect(experienceDecisionHints({ ...QUIET, endNetWorthLog10: Number.NaN }).risks[0]).toContain("finite range");
+  });
+
+  it("names the single seeded session behind pacing hints when Monte Carlo ran", () => {
+    const monteCarlo = { draws: 8, firstVisible: { accounting: { rightCensored: 0, failed: 0, unsupported: 0 }, population: { status: "observed" } } };
+    expect(experienceDecisionHints({ ...QUIET, monteCarlo }).risks).toEqual([
+      "Pacing and growth hints read one seeded session; the Monte Carlo summary covers all 8 draws.",
+    ]);
+  });
+
+  it("qualifies a single-seed A/B lead instead of recommending a side", () => {
+    const rows = buildCompareKpiRows([
+      { metric: "endNetWorth", better: "b", measured: { a: { endNetWorth: "100" }, b: { endNetWorth: "120" } } },
+      { metric: "droppedRate", better: "tie", measured: { a: { droppedRate: 0 }, b: { droppedRate: 0 } } },
+    ]);
+    const single = compareDecisionHints({ rows, warnings: [] });
+    expect(single.adjustments[0]).toContain("B leads on 1 of 2 KPI(s) (`endNetWorth` +20%)");
+    expect(single.adjustments[0]).toContain("one seeded run per side");
+    expect(single.adjustments[0]).toContain("--seed");
+    expect(single.adjustments[0]).not.toMatch(/Move toward B\.|Keep A\./);
+    const aRows = rows.map((row) => row.better === "b" ? { ...row, better: "a" as const } : row);
+    expect(compareDecisionHints({ rows: aRows, warnings: [] }).adjustments[0]).toContain("one seeded run per side");
+    const drawn = compareDecisionHints({ rows, warnings: [], samples: 16 });
+    expect(drawn.adjustments[0]).toContain("over 16 draws per side");
+    expect(drawn.adjustments[0]).not.toContain("--seed");
+  });
+
   it("names the strongest experiment lever and judges it against the objective", () => {
     const hints = experimentDecisionHints({
       candidates: [
@@ -120,6 +149,47 @@ describe("decision hints", () => {
       "Candidate `oat:b:2` violates `cap`.",
     ]);
     expect(hints.risks[0]).toBe("1 elasticity cell(s) are unavailable (a censored, failed, or zero baseline reading).");
+  });
+
+  it("does not recommend a lever from a probe that violates a constraint", () => {
+    const candidate = (id: string, value: string, constraintViolations: string[] = []) =>
+      ({ id, metrics: [{ metricId: "endMoney", status: "observed", value }], constraintViolations });
+    const hints = experimentDecisionHints({
+      candidates: [candidate("baseline", "100"), candidate("oat:a:2", "900", ["cap"]), candidate("oat:b:2", "120")],
+      elasticities: [
+        { dimensionId: "a", candidateId: "oat:a:2", metricId: "endMoney", status: "observed", elasticity: "8", direction: "higher" },
+        { dimensionId: "b", candidateId: "oat:b:2", metricId: "endMoney", status: "observed", elasticity: "0.2", direction: "higher" },
+      ],
+      pareto: { nonDominated: [], uncompared: [] },
+    });
+    expect(hints.adjustments[0]).toStartWith("`endMoney` responds most to `b`: probe `oat:b:2`");
+    expect(hints.bottlenecks).toContain("Candidate `oat:a:2` violates `cap`.");
+
+    const blocked = experimentDecisionHints({
+      candidates: [candidate("baseline", "100"), candidate("oat:a:2", "900", ["cap"])],
+      elasticities: [
+        { dimensionId: "a", candidateId: "oat:a:2", metricId: "endMoney", status: "observed", elasticity: "8", direction: "higher" },
+      ],
+      pareto: { nonDominated: [], uncompared: [] },
+    });
+    expect(blocked.adjustments).toEqual([]);
+    expect(blocked.bottlenecks).toContain("`endMoney` moved only for probes that violate a constraint (`a`); no lever is recommended for it.");
+
+    // A flat admissible probe is not a lever either, even when it is the only admissible one.
+    const flatOnly = experimentDecisionHints({
+      candidates: [candidate("baseline", "100"), candidate("oat:a:2", "900", ["cap"]), candidate("oat:b:2", "100")],
+      elasticities: [
+        { dimensionId: "a", candidateId: "oat:a:2", metricId: "endMoney", status: "observed", elasticity: "8", direction: "higher" },
+        { dimensionId: "b", candidateId: "oat:b:2", metricId: "endMoney", status: "observed", elasticity: "0", direction: "flat" },
+      ],
+      pareto: { nonDominated: [], uncompared: [] },
+    });
+    expect(flatOnly.adjustments).toEqual([]);
+    expect(flatOnly.bottlenecks).toEqual([
+      "`endMoney` moved only for probes that violate a constraint (`a`); no lever is recommended for it.",
+      "`endMoney` did not move for `b`; those probes are not levers for it at this horizon.",
+      "Candidate `oat:a:2` violates `cap`.",
+    ]);
   });
 
   it("renders a stable section with placeholders", () => {

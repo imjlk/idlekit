@@ -4,7 +4,7 @@ import { usageError } from "../errors";
 import type { OutputMeta } from "./outputMeta";
 import { writeStdout, writeTextFile } from "../runtime/bun";
 import { invocationInputCandidates } from "../runtime/invocation";
-import { displayDecimals } from "./displayNumber";
+import { displayDecimals, displayDecimalsInMarkdown } from "./displayNumber";
 import { ancestorFile, sameFile as sameFileTarget } from "./fileTargets";
 
 export type OutputFormat = "json" | "md" | "csv";
@@ -49,7 +49,7 @@ function toCsv(data: unknown): string {
 
 /** Markdown is human output: decimals follow the display policy in `displayNumber.ts`. */
 function toMarkdown(input: unknown): string {
-  if (typeof input === "string") return input;
+  if (typeof input === "string") return displayDecimalsInMarkdown(input);
   const data = displayDecimals(input);
   if (!Array.isArray(data)) {
     return `\`\`\`json\n${JSON.stringify(data, null, 2)}\n\`\`\``;

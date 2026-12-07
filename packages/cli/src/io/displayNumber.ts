@@ -40,3 +40,106 @@ export function displayDecimals(value: unknown): unknown {
   }
   return displayDecimal(value);
 }
+
+/**
+ * A plain decimal token in running text: not inside a word, a version, or an exponent. A unit suffix such as
+ * `12.5s` may follow it.
+ */
+const DECIMAL_TOKEN = /(?<![\w.\-+])-?\d+\.\d+(?![\d.]|[eE][+-]?\d)/g;
+
+/**
+ * Apply {@link displayDecimal} to plain decimals in a Markdown document that a command already formatted.
+ * Fenced code blocks and inline code spans are copied as written: they hold lossless JSON or authored values.
+ */
+export function displayDecimalsInMarkdown(markdown: string): string {
+  // An open fence closes only on a line of the same character, at least as long, with nothing after it.
+  let fence: Readonly<{ char: string; length: number }> | null = null;
+  const out: string[] = [];
+  // Lines of one paragraph or list item. An inline code span may continue across their line breaks.
+  let block: string[] = [];
+  const flush = () => {
+    if (block.length === 0) return;
+    out.push(displayDecimalsInInline(block.join("\n")));
+    block = [];
+  };
+  for (const line of markdown.split("\n")) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (marker && marker[1]![0] === fence.char && marker[1]!.length >= fence.length && marker[2]!.trim() === "") fence = null;
+      out.push(line);
+      continue;
+    }
+    // A backtick fence's info string cannot contain a backtick; such a line is inline code instead.
+    if (marker && !(marker[1]![0] === "`" && marker[2]!.includes("`"))) {
+      flush();
+      fence = { char: marker[1]![0]!, length: marker[1]!.length };
+      out.push(line);
+      continue;
+    }
+    // A span never crosses a blank line, a heading, or a table row, and a list item starts a new block.
+    if (line.trim() === "" || /^ {0,3}(#{1,6}(\s|$)|\|)/.test(line)) {
+      flush();
+      out.push(line.trim() === "" ? line : displayDecimalsInInline(line));
+      continue;
+    }
+    if (/^\s*([-*+]|\d{1,9}[.)])(\s|$)/.test(line)) flush();
+    block.push(line);
+  }
+  flush();
+  return out.join("\n");
+}
+
+function displayDecimalsInInline(text: string): string {
+  return inlineSegments(text).map((segment) => (segment.code ? segment.text : displayDecimalsInText(segment.text))).join("");
+}
+
+/**
+ * Split a block of text into text and inline code spans. A span opens on a run of N backticks and closes on the next run
+ * of exactly N; a run with no match is plain text, as in CommonMark.
+ */
+function inlineSegments(line: string): { text: string; code: boolean }[] {
+  const segments: { text: string; code: boolean }[] = [];
+  let text = "";
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] !== "`") {
+      text += line[i];
+      i += 1;
+      continue;
+    }
+    let run = i;
+    while (line[run] === "`") run += 1;
+    const width = run - i;
+    let close = -1;
+    for (let j = run; j < line.length;) {
+      if (line[j] !== "`") {
+        j += 1;
+        continue;
+      }
+      let end = j;
+      while (line[end] === "`") end += 1;
+      if (end - j === width) {
+        close = end;
+        break;
+      }
+      j = end;
+    }
+    if (close < 0) {
+      text += line.slice(i, run);
+      i = run;
+      continue;
+    }
+    if (text) segments.push({ text, code: false });
+    segments.push({ text: line.slice(i, close), code: true });
+    text = "";
+    i = close;
+  }
+  if (text) segments.push({ text, code: false });
+  return segments;
+}
+
+/** Round plain decimals in running text. A whitespace-delimited token with a path separator is kept as written. */
+function displayDecimalsInText(text: string): string {
+  return text.split(/(\s+)/).map((chunk) =>
+    /[/\\]/.test(chunk) ? chunk : chunk.replace(DECIMAL_TOKEN, (token) => String(displayDecimal(token)))).join("");
+}

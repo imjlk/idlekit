@@ -56,7 +56,13 @@ test("ETA reached before a later economy overflow keeps its contract; end metric
   for (const metric of ["endNetWorth", "endMoney"]) {
     const args = ["compare", reachThenOverflow, b, ...flags, "--metric", metric];
     if (metric === "endNetWorth") expect(runCliFailure(args).stderr).toMatch(/finite/i);
-    else expect(runCliJson(args).better).toBe("tie");
+    else {
+      // The economy runs cover 3s and 1s, so endMoney is measured but not ranked.
+      const json = runCliJson(args);
+      expect(json._meta.comparisonWarnings.map((warning: { code: string }) => warning.code)).toContain("economy-duration");
+      expect(json.better).toBe("undetermined");
+      expect(json.detail.measuredBetter).toBe("tie");
+    }
   }
   const markdown = runCli(["compare", reachThenOverflow, b, ...flags, "--metric", "droppedRate", "--format", "md"]);
   expect(markdown.exitCode).toBe(0);

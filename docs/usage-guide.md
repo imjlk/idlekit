@@ -78,7 +78,7 @@ idk verify runtime <scenario> --plugin ./runtime-plugin.ts --allow-plugin true -
 - `tune`: strategy search against economy or experience-oriented objectives
 - `ltv`: long-horizon monetization and value proxy estimation
 
-`simulate`, `experience`, `compare`, and `experiment` take `--chart-out <file.svg>` and `--chart-data-out <file.json>`; the first three also take `--chart-max-points <n>` (default 512). They write a dependency-free SVG and the `idlekit.chart-data.v1` chart data next to the normal output, which stays unchanged. `experience --format md`, `review evaluate`, `review compare`, and `experiment --format md` end with a `## Decision hints` section. See [Charts and decision hints](./chart-interpretation.md).
+`simulate`, `experience`, `compare`, and `experiment` take `--chart-out <file.svg>` and `--chart-data-out <file.json>`; the first three also take `--chart-max-points <n>` (default 512). They write a dependency-free SVG and the `idlekit.chart-data.v1` chart data next to the normal output, which stays unchanged. `experience --format md`, `review evaluate`, `review compare`, and `experiment --format md` include a `## Decision hints` section. In `experience` it comes before `## Next checks`; in `review evaluate` and `experiment` saved-file, balance-check, warning, or artifact sections can follow it. See [Charts and decision hints](./chart-interpretation.md).
 
 ## Run configuration flags
 

@@ -31,7 +31,7 @@ idk growth cookie-clicker-v1.json --format json
 ### `tycoon`
 
 - 의도: `scale-fantasy`. 건물이 쌓이고, 프리미엄 재화가 최상위 건물을 막으며, 넘친 재화는 되판다.
-- 주요 파라미터: `generators` 사다리(`lemonade` → `newspaper` → `car-wash`, 단계별 `costBase`/`incomePerLevel`). `cap` 50, `valueInPrimary` 25인 `gold`. `investor`(gold 수입, `maxLevel` 20). gold로 사는 `bank`. `autoConvert: overflow`로 도는 `sell-gold` 교환(비율 20, 수수료 0.15).
+- 주요 파라미터: `generators` 사다리(`lemonade` → `newspaper` → `car-wash`, 단계별 `costBase`/`incomePerLevel`). `cap` 100, `valueInPrimary` 25인 `gold`. `investor`(gold 수입, `maxLevel` 20). gold로 사는 `bank`(`maxLevel` 10이라 마지막 레벨 가격 약 85 gold도 cap 안에 든다). `autoConvert: overflow`로 도는 `sell-gold` 교환(비율 20, 수수료 0.15).
 - 권장 명령:
 
 ```bash

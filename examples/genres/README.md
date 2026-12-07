@@ -31,7 +31,7 @@ idk growth cookie-clicker-v1.json --format json
 ### `tycoon`
 
 - Intent: `scale-fantasy`. Buildings stack up, a premium currency gates the top building, and its overflow sells back.
-- Key params: the `generators` ladder (`lemonade` → `newspaper` → `car-wash`, with `costBase`/`incomePerLevel` per rung); `gold` with `cap` 50 and `valueInPrimary` 25; `investor` (gold income, `maxLevel` 20); `bank` paid in gold; the `sell-gold` exchange (rate 20, fee 0.15) on `autoConvert: overflow`.
+- Key params: the `generators` ladder (`lemonade` → `newspaper` → `car-wash`, with `costBase`/`incomePerLevel` per rung); `gold` with `cap` 100 and `valueInPrimary` 25; `investor` (gold income, `maxLevel` 20); `bank` paid in gold, with `maxLevel` 10 so its last level (about 85 gold) still fits under the cap; the `sell-gold` exchange (rate 20, fee 0.15) on `autoConvert: overflow`.
 - Recommended commands:
 
 ```bash

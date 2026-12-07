@@ -33,8 +33,13 @@ const COLORS = {
 } as const;
 const MAX_LABELED_MILESTONES = 12;
 
+/** Code points XML 1.0 cannot carry: C0 controls other than tab, LF, and CR, lone surrogates, U+FFFE, and U+FFFF. */
+const XML_INVALID = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
+/** Escape markup and drop characters that would make the SVG ill-formed XML. */
 export function escapeXml(text: string): string {
   return text
+    .replace(XML_INVALID, "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -62,6 +67,7 @@ function sig(value: number, digits = 3): string {
 
 /** Seconds as a short duration label. */
 export function formatDurationLabel(sec: number): string {
+  if (!Number.isFinite(sec)) return "n/a";
   const abs = Math.abs(sec);
   if (abs < 120) return `${num(sec, 1)}s`;
   if (abs < 7200) return `${num(sec / 60, 1)}m`;
@@ -145,7 +151,7 @@ function linePath(panel: Panel, points: readonly ChartPoint[]): string {
   const parts: string[] = [];
   let pen = false;
   for (const point of points) {
-    if (point.y === null || !Number.isFinite(point.y)) {
+    if (point.y === null || !Number.isFinite(point.y) || !Number.isFinite(point.t)) {
       pen = false;
       continue;
     }
@@ -191,6 +197,7 @@ function timeExtent(points: readonly ChartPoint[][]): Extent {
   let max = -Infinity;
   for (const list of points) {
     for (const point of list) {
+      if (!Number.isFinite(point.t)) continue;
       if (point.t < min) min = point.t;
       if (point.t > max) max = point.t;
     }
@@ -222,13 +229,28 @@ function legend(x: number, y: number, items: readonly Readonly<{ label: string; 
   return out;
 }
 
+/** FNV-1a over UTF-16 code units, as 8 hex digits. Enough to keep ids of different charts apart in one page. */
+function contentHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 function svgDocument(height: number, title: string, body: readonly string[], description: string): string {
+  // Ids come from the content, not a counter or random prefix, so output stays byte-identical per input and
+  // two charts inlined in one HTML page do not resolve aria-labelledby to each other's title.
+  const safeTitle = escapeXml(title);
+  const safeDescription = escapeXml(description);
+  const id = `chart-${contentHash([safeTitle, safeDescription, ...body].join("\n"))}`;
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${num(height, 0)}" viewBox="0 0 ${WIDTH} ${num(height, 0)}" role="img" aria-labelledby="chart-title chart-desc" ${FONT}>`,
-    `<title id="chart-title">${escapeXml(title)}</title>`,
-    `<desc id="chart-desc">${escapeXml(description)}</desc>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${num(height, 0)}" viewBox="0 0 ${WIDTH} ${num(height, 0)}" role="img" aria-labelledby="${id}-title ${id}-desc" ${FONT}>`,
+    `<title id="${id}-title">${safeTitle}</title>`,
+    `<desc id="${id}-desc">${safeDescription}</desc>`,
     `<rect width="100%" height="100%" fill="#f9fafb"/>`,
-    `<text x="${MARGIN.left}" y="26" font-size="16" font-weight="700" fill="${COLORS.text}">${escapeXml(title)}</text>`,
+    `<text x="${MARGIN.left}" y="26" font-size="16" font-weight="700" fill="${COLORS.text}">${safeTitle}</text>`,
     ...body,
     "</svg>",
     "",
@@ -283,11 +305,13 @@ function progressionBody(data: ProgressionChartData, top: number, opts: Readonly
   if (growth) body.push(`<path d="${linePath(growthPanel, growth.points)}" fill="none" stroke="${COLORS.growthRate}" stroke-width="1.5" clip-path="url(#growth-clip)"/>`);
 
   let bottom = growthPanel.y1 + 34;
-  if (opts.milestones && data.milestones.length > 0) {
-    const labeled = data.milestones.slice(0, MAX_LABELED_MILESTONES);
+  // Chart data can come from a file. A milestone without a finite time has no x position, so it is not drawn.
+  const milestones = data.milestones.filter((milestone) => Number.isFinite(milestone.t));
+  if (opts.milestones && milestones.length > 0) {
+    const labeled = milestones.slice(0, MAX_LABELED_MILESTONES);
     // Badges that would overlap stack downward, so every labeled marker stays readable.
     const placed: { x: number; row: number }[] = [];
-    data.milestones.forEach((milestone, index) => {
+    milestones.forEach((milestone, index) => {
       if (milestone.t < tx.min || milestone.t > tx.max) return;
       const x = px(amountPanel, milestone.t);
       body.push(`<line x1="${num(x)}" y1="${num(amountPanel.y0)}" x2="${num(x)}" y2="${num(growthPanel.y1)}" stroke="${COLORS.milestone}" stroke-width="1" stroke-dasharray="3 3" opacity="0.7"/>`);
@@ -392,9 +416,11 @@ export function renderCompareSvg(data: ChartDataV1): string {
   if (compare.progression) {
     const a = compare.progression.a;
     const b = compare.progression.b;
-    const primary = (data_: ProgressionChartData) => seriesById(data_, data_.primarySeries) ?? seriesById(data_, "money");
-    const sa = primary(a);
-    const sb = primary(b);
+    // Both sides share one axis, so they draw the same quantity: money unless both value net worth.
+    const shared = a.primarySeries === b.primarySeries ? a.primarySeries : "money";
+    const pick = (data_: ProgressionChartData) => seriesById(data_, shared) ?? seriesById(data_, "money");
+    const sa = pick(a);
+    const sb = pick(b);
     const tx = timeExtent([[...(sa?.points ?? [])], [...(sb?.points ?? [])]]);
     const panel: Panel = {
       x0: MARGIN.left,
@@ -405,7 +431,7 @@ export function renderCompareSvg(data: ChartDataV1): string {
       ty: extent(finiteYs([sa, sb])),
     };
     body.push(...frame(panel, {
-      title: `Economy run ${a.primarySeries === "netWorth" ? "net worth" : "money"} (log10 ${sa?.unit ?? ""})`.trim(),
+      title: `Economy run ${shared === "netWorth" && sa?.id === "netWorth" ? "net worth" : "money"} (log10 ${sa?.unit ?? ""})`.trim(),
       yLabel: amountLabel,
       yTicks: ticks(panel.ty.min, panel.ty.max, 6),
       xTicks: timeTicks(tx.min, tx.max, 8),

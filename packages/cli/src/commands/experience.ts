@@ -8,7 +8,6 @@ import { prepareResolvedRun } from "../lib/runConfiguration";
 import {
   chartMaxPoints,
   chartOptions,
-  chartRequested,
   createChartData,
   progressionChart,
   writeChartArtifacts,
@@ -55,7 +54,7 @@ export default defineCommand({
   },
   async handler({ flags, positional }) {
     const scenarioPath = positional[0];
-    const maxPoints = chartRequested(flags) ? chartMaxPoints(flags) : undefined;
+    const maxPoints = chartMaxPoints(flags);
     if (!scenarioPath) {
       throw usageError(
         "Usage: idk experience <scenario> [--session-pattern <id>] [--days <n>] [--draws <n>] [--seed <n>]",
@@ -201,6 +200,7 @@ export default defineCommand({
             primarySeries: series,
             netWorth: netWorth ? (state) => netWorth.call(valued.model, valued.ctx, state) : undefined,
             milestones: snapshot.milestones.milestones.map((m) => ({ key: m.key, t: m.firstSeenT - session.start.t, source: m.source })),
+            droppedMilestones: session.run.observation?.droppedMilestones ?? 0,
             maxPoints,
             traceEverySteps: null,
           }),

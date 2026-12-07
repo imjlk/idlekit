@@ -561,7 +561,7 @@ CLI JSON 출력 계약은 아래 스키마를 기준으로 관리됩니다.
 - `--chart-data-out <file.json>`: `idlekit.chart-data.v1` 차트 데이터
 - `--chart-max-points <n>`: 시리즈당 점 수(기본 512, `experiment` 제외)
 
-일반 출력은 그대로 유지된다. `experience --format md`, `review evaluate`, `review compare`, `experiment --format md`는 `## Decision hints` 섹션으로 끝난다. 읽는 법은 [차트와 의사결정 힌트](./chart-interpretation_ko.md)를 본다.
+일반 출력은 그대로 유지된다. `experience --format md`, `review evaluate`, `review compare`, `experiment --format md`에는 `## Decision hints` 섹션이 들어간다. `experience`에서는 `## Next checks` 앞에 오고, `review evaluate`와 `experiment`에서는 그 뒤에 저장 파일, balance check, 경고, artifact 섹션이 올 수 있다. 읽는 법은 [차트와 의사결정 힌트](./chart-interpretation_ko.md)를 본다.
 
 예:
 

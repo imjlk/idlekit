@@ -111,7 +111,62 @@ describe("chart SVG rendering", () => {
     expect(formatDurationLabel(86_400)).toBe("1d");
   });
 
+  it("strips characters XML 1.0 cannot carry", () => {
+    expect(escapeXml("a\u0000b\u0001c\u0008\u000b\u000c\u001f\ufffe\uffff\ud800d")).toBe("abcd");
+    expect(escapeXml("tab\tline\ncr\r")).toBe("tab\tline\ncr\r");
+    expect(escapeXml("pair \ud83d\ude00")).toBe("pair \ud83d\ude00");
+  });
+
+  it("skips points and milestones whose time is not finite", () => {
+    const series = Array.from({ length: 50 }, (_, i) => ({ t: i, money: { text: String(10 ** (i % 10)), log10: i % 10 } }));
+    const progression = buildProgressionChartData({
+      samples: [...series, { t: Number.NaN, money: { text: "1", log10: 0 } }],
+      startT: 0,
+      unit: "C\u0001<b>",
+      primarySeries: "money",
+      milestones: [
+        { key: "a\u0000</text><script>", t: 3, source: "x" },
+        { key: "nan", t: Number.NaN, source: "x" },
+        { key: "inf", t: Number.POSITIVE_INFINITY, source: "x" },
+      ],
+    });
+    const svg = renderChartSvg(createChartData({ kind: "progression", title: "T\u0002", source: { command: "simulate" }, progression }));
+    expect(svg).not.toContain("NaN");
+    expect(svg).not.toContain("Infinity");
+    expect(svg).not.toContain("<script>");
+    expect(svg).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
+  });
+
   it("rejects chart data with a missing body", () => {
     expect(() => renderChartSvg(createChartData({ kind: "compare", title: "x", source: { command: "compare" } }))).toThrow();
+  });
+
+  it("gives each chart its own title and description ids, derived from its content", () => {
+    const ids = (svg: string) => svg.match(/aria-labelledby="([^"]+)"/)![1]!.split(" ");
+    const all = fixtures();
+    const progressionIds = ids(renderChartSvg(all.progression!));
+    const compareIds = ids(renderChartSvg(all.compare!));
+    expect(progressionIds).toHaveLength(2);
+    expect(progressionIds[0]).not.toBe(progressionIds[1]);
+    expect(compareIds.some((id) => progressionIds.includes(id))).toBeFalse();
+    expect(ids(renderChartSvg(fixtures().progression!))).toEqual(progressionIds);
+    for (const id of progressionIds) {
+      expect(id).toMatch(/^[A-Za-z][\w-]*$/);
+      expect(renderChartSvg(all.progression!)).toContain(` id="${id}"`);
+    }
+  });
+
+  it("draws one shared series for both compare sides when their primary series differ", () => {
+    const side = (primarySeries: "money" | "netWorth") => ({ ...progression(1), primarySeries });
+    const render = (a: "money" | "netWorth", b: "money" | "netWorth") =>
+      renderChartSvg(createChartData({
+        kind: "compare",
+        title: "Compare: mixed",
+        source: { command: "compare" },
+        compare: { labels: { a: "a", b: "b" }, kpis: [], progression: { a: side(a), b: side(b) } },
+      }));
+    expect(render("netWorth", "money")).toBe(render("money", "money"));
+    expect(render("netWorth", "money")).toContain("Economy run money");
+    expect(render("netWorth", "netWorth")).toContain("Economy run net worth");
   });
 });
