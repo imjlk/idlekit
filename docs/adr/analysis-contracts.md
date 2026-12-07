@@ -2,22 +2,11 @@
 
 Korean version: [analysis-contracts_ko.md](./analysis-contracts_ko.md)
 
-| | |
-|---|---|
-| Status | Accepted as the planning contract. No runtime change in this record. |
-| Baseline | `main` `265c6ed1dad56e474a9b8acd847be42aaa3faa51` |
-| Inventory | [source audit](../implementation/source-audit.md) |
-| Date | 2026-09-30 |
-
 Work IDs in this ADR (`PR-00`, `TC-01`, `DX-01`, and the rest) are planning IDs. They are not GitHub pull request numbers.
 
 ## Decision
 
 Keep the shipping dependency direction `cli → core → money`. Reuse `SimState`, `Engine`, `Model`, `Action`, `Strategy`, and the model, strategy, and objective registries. Do not add a parallel scenario or policy stack, and do not add a published `@idlekit/analysis` or `@idlekit/ai` package for this track.
-
-Fix simulation correctness and analysis meaning on that stack. Before the first correctness change, land the ttsc toolchain (`TC-01` through `TC-04`) and the conformance harness (`DX-01`). Generate new structural validators before adding analysis DTOs (`TC-05`, before `PR-08`).
-
-This record does not implement those tools. `toolchain:doctor`, `graph:check`, `contracts:check`, `test:conformance`, `idk inspect`, `idk analyze`, `ExecutionPlan`, `RunInstance`, and `AnalyzerRegistry` are names for later work. They are not current APIs.
 
 ## Meanings later PRs must share
 
@@ -72,28 +61,11 @@ Game-specific `vars` fields stay in adapters and fixtures. A reset-cycle model a
 
 ## Toolchain
 
-At the baseline, money and core `typecheck` / `build` call `tsc`. The CLI typecheck calls `tsc`, and the CLI bundle is Bunli. Tests are `bun test`. Nothing in the manifests depends on `ttsc` or `@ttsc/*`.
-
-That changes before `PR-01`:
-
-| Order | Work | Done when |
-|---|---|---|
-| 0 | `PR-00` | This contract and the source audit |
-| 1 | `TC-01` → `TC-02` → `TC-03` / `TC-04` → `DX-01` | Compiler, Bun transform, Evidence, Graph, and conformance tests are actually wired |
-| 2 | `TC-05`, before `PR-08` | Generators and a drift gate exist before new analysis DTOs |
-| 3 | `PR-01`–`PR-07` | Payment, time bounds, run isolation, observation, session clock, resolved run config |
-| 4 | `PR-08`–`PR-14` | Shared metrics, ETA, reset cycles, growth shape, distributions, experiments |
-| 5 | `DX-02`–`DX-04` | Analyzer registry, inspect, runtime performance budgets |
-| 6 | `PR-17` / `PR-18` | Deterministic checks, then an optional rule judge |
-| 7 | `PR-20` | Integration fixtures, docs, packaging, and consumer gates for the selected scope |
-
 `PR-15`, `PR-16`, `PR-19`, and `DX-05` are optional. They do not block the default path. Jev stays an opt-in CLI provider and is a different layer from ttsc Evidence and Graph.
 
 `TC-01` pins one compatible set of `ttsc`, `@ttsc/*`, TypeScript, and typia from release metadata. A failed ttsc install is not patched by calling the old `tsc` or `tsx` path and reporting success. Development Node and Go hosts required by the compiler are in scope for `TC-01`. Shipping Node or browser support is not.
 
-Root `packageManager` is `bun@1.3.10`. `.github/workflows/ci.yml`, `codeql.yml`, `docs-verify.yml`, and `release.yml` pin Bun `1.3.9`. `TC-01` unifies that split. This ADR does not change either pin.
-
-Evidence and Graph gates are not required to merge this document. `TC-03` and `TC-04` turn them on, and they then include the contracts already in the tree. Active requirements live under a future `docs/requirements/active/` tree. This ADR and the implementation plan are not evidence that a feature is done.
+This ADR and the implementation plan are not evidence that a feature is done.
 
 ## Consequences
 

@@ -54,6 +54,7 @@ async function writeGenreScenario(args: {
   await writeTextFile(args.outPath, serializeTemplate(createGenreScenario(args.preset)));
   console.log(`Wrote genre scenario template (${args.preset}) to ${args.outPath}`);
   printNextSteps({
+    always: true,
     steps: [
       { label: "validate", command: `idk validate ${args.outPath}` },
       { label: "simulate", command: `idk simulate ${args.outPath} --format json` },
@@ -135,8 +136,12 @@ export default defineCommand({
       console.log("Wrote personal scenario bundle:");
       for (const line of describeBundle(files)) console.log(line);
       const base = files.find((file) => file.kind === "scenario");
+      if (base && bundleName && base.path !== outPath) {
+        console.log(`--name renamed the output: ${outPath} -> ${base.path}`);
+      }
       if (base) {
         printNextSteps({
+          always: true,
           steps: [
             { label: "validate", command: `idk validate ${base.path}` },
             { label: "simulate", command: `idk simulate ${base.path} --format json` },
@@ -155,6 +160,7 @@ export default defineCommand({
       console.log("Note: design track template requires plugin.generators/plugin.producerFirst.");
     }
     printNextSteps({
+      always: true,
       steps: [
         { label: "validate", command: `idk validate ${files[0]!.path}` },
         { label: "simulate", command: `idk simulate ${files[0]!.path} --format json` },

@@ -4,6 +4,7 @@ import {
   deriveMonetizationConfig,
   estimateLtvPerUser,
   logicalDrawSeed,
+  parseMoney,
   progressionFactor,
   validateScenarioV1,
   type CompiledScenario,
@@ -14,7 +15,6 @@ import {
   type SessionPatternId,
   type StrategyRegistry,
 } from "@idlekit/core";
-import { parseMoney } from "@idlekit/money";
 import { z } from "zod";
 import { usageError } from "../errors";
 import {

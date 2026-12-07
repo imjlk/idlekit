@@ -29,26 +29,3 @@ bun run bench:sim:suite:check
 ```
 
 `bench:sim:check`는 representative gate다. `bench:sim:suite:check`는 예약된 장기 corpus다. `--baseline`은 artifact 하나나 `bench-sim --out` 결과를 읽고, 시나리오마다 같은 scenario hash의 항목과 비교하며, 파일을 다시 쓰지 않는다.
-
-## 검증
-
-아래 명령은 이 worktree에서 macOS arm64, Bun 1.4.2, ttsc 0.30.4로 실행했다. requirement 파일 sha256은 `80b0a2d2607501ccb9543783297409274bf80e68b12b2a77a71926ea2291f3b7`이다. `contracts:check`는 미실행이다. `bench:sim:check`와 `bench:sim:suite:check`는 CI runner가 아닌 이 macOS host에서 실행했다.
-
-| 명령 | 종료 |
-|---|---|
-| `bun install --frozen-lockfile` | 0 |
-| `bun test tools/performanceBudget.test.ts` | 0 |
-| `bun run runtime:check` | 0 |
-| `bun tools/bench-planner.ts --runtime-ms 100,200 --nodes 32 --workload 30` | 0 |
-| `bun tools/bench-monte-carlo.ts --runtime-ms 100,200 --draws 0 --workload 30` | 0 |
-| `bun run typecheck` | 0 |
-| `bun run evidence:check` | 0 |
-| `bun run format:check` | 0 |
-| `bun run graph:check` | 0 |
-| `bun run public:check` | 0 |
-| `bun run docs:verify:quick` | 0 |
-| `bun run contracts:check` | 미실행 |
-| `bun run bench:sim:check` | 0 |
-| `bun run bench:sim:suite:check` | 0 |
-
-`graph:check`는 `createPlannerStrategy`에서 `stepOnce`로 가는 edge를 미관측으로 두었고 hop은 0이다. 첫 `evidence:check`는 디스크가 cold plugin build를 끝내지 못해 종료 코드 2였다. 다음은 placeholder review 때문에 종료 코드 2였다. review를 고친 재실행은 종료 코드 0이다.

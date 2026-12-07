@@ -1,5 +1,6 @@
 import { $ } from "bun";
 import { resolve } from "path";
+import { RELEASE_PACKAGES } from "./release-packages";
 
 type PackageManifest = {
   name?: string;
@@ -15,7 +16,6 @@ type PackageManifest = {
 const ROOT = resolve(import.meta.dir, "..");
 const BACKUP_FILE = ".package.json.prepack.backup";
 const HOLD_FILE = resolve(ROOT, ".publish-manifests.hold");
-const RELEASE_WORKSPACES = ["packages/money", "packages/core", "packages/cli"] as const;
 const SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
 const PUBLISH_EXPORTS: Record<string, { types: string; bun: string }> = {
   "@idlekit/money": { types: "./dist/index.d.ts", bun: "./dist/index.js" },
@@ -28,7 +28,7 @@ async function readJson<T>(path: string): Promise<T> {
 
 async function readWorkspaceVersions(): Promise<Map<string, string>> {
   const versions = new Map<string, string>();
-  for (const pkgDir of RELEASE_WORKSPACES) {
+  for (const pkgDir of RELEASE_PACKAGES) {
     const manifest = await readJson<PackageManifest>(resolve(ROOT, pkgDir, "package.json"));
     if (manifest.name && manifest.version) {
       versions.set(manifest.name, manifest.version);
@@ -147,7 +147,7 @@ async function hold(): Promise<void> {
   const versions = await readWorkspaceVersions();
   await Bun.write(HOLD_FILE, `${new Date().toISOString()}\n`);
   try {
-    for (const pkgDir of RELEASE_WORKSPACES) await prepare(resolve(ROOT, pkgDir), versions);
+    for (const pkgDir of RELEASE_PACKAGES) await prepare(resolve(ROOT, pkgDir), versions);
   } catch (error) {
     await release();
     throw error;
@@ -155,7 +155,7 @@ async function hold(): Promise<void> {
 }
 
 async function release(): Promise<void> {
-  for (const pkgDir of RELEASE_WORKSPACES) await restore(resolve(ROOT, pkgDir));
+  for (const pkgDir of RELEASE_PACKAGES) await restore(resolve(ROOT, pkgDir));
   await $`rm -f ${HOLD_FILE}`.quiet();
 }
 

@@ -3,7 +3,7 @@ import type { Engine } from "../engine/types";
 import { defineModelFactory, type ModelFactory } from "../scenario/registry";
 import type { Action, Model, PrestigeSpec, SimContext, SimState } from "../sim/types";
 import { createGeneratorCore, exponentialParamsSchema, type ExponentialVars } from "./exponential";
-import { amountOf, finiteAmount, nonNegativeAmount, optionalObjectSchema, pow10 } from "./shared";
+import { amountOf, finiteAmount, nonNegativeAmount, optionalObjectSchema, positiveAmount, positiveAmountOf, pow10 } from "./shared";
 
 export const PRESTIGE_MODEL_ID = "prestige" as const;
 export const PRESTIGE_RESET_ACTION_ID = "prestige.reset" as const;
@@ -24,7 +24,7 @@ const log10Formula = z.object({
 
 export const prestigeRulesSchema = z.object({
   /** The run's net worth must reach this amount before a reset is offered. */
-  requirement: nonNegativeAmount.refine((value) => Number(value) > 0, "requirement must be > 0").default("1e6"),
+  requirement: positiveAmount("requirement").default("1e6"),
   formula: z.discriminatedUnion("kind", [rootFormula, log10Formula]).default({ kind: "root", scale: 1, exponent: 0.5 }),
   /** Multiplier gained per total prestige point. */
   multiplierPerPoint: z.number().finite().nonnegative().default(0.1),
@@ -75,17 +75,53 @@ export function parsePrestigeParams(raw: unknown): PrestigeParams {
 
 /** Points a reset grants at `measure` under these rules. Below the requirement it is zero. */
 export function prestigePointsFor<N>(E: Engine<N>, rules: PrestigeRules, measure: N): N {
-  const requirement = amountOf(E, rules.requirement, PRESTIGE_MODEL_ID, "prestige.requirement");
+  const requirement = positiveAmountOf(E, rules.requirement, PRESTIGE_MODEL_ID, "prestige.requirement");
   if (!E.isFinite(measure) || E.cmp(measure, requirement) < 0) return E.zero();
-  const ratioLog10 = Math.max(0, E.absLog10(measure) - E.absLog10(requirement));
+  const measureLog10 = E.absLog10(measure);
+  if (measureLog10 === Number.NEGATIVE_INFINITY) return E.zero();
+  // Read the ratio from measure / requirement, so its log stays small whatever their magnitude. A Number quotient
+  // past the range falls back to the difference of the two logs, whose rounding grows with their magnitude.
+  const quotient = E.divN(measure, requirement);
+  const quotientLog10 = E.isFinite(quotient) ? E.absLog10(quotient) : Number.NaN;
+  const direct = Number.isFinite(quotientLog10);
+  const signedRatioLog10 = direct ? quotientLog10 : measureLog10 - E.absLog10(requirement);
+  // `cmp` reads amounts within its absolute epsilon (1e-12 by default) as equal, so a measure below a tiny
+  // requirement can pass it. The sign and the ratio order them without that epsilon.
+  if (E.toNumber(quotient) < 0 || signedRatioLog10 < 0) return E.zero();
+  const ratioLog10 = signedRatioLog10;
+  const { scale } = rules.formula;
+  // At a ratio of 1 both formulas give `scale`.
+  if (ratioLog10 === 0) return E.from(Math.floor(scale));
+  // How far rounding can read the ratio low, in log10 units.
+  const slack = 4 * Number.EPSILON * (direct ? ratioLog10 + 1 : Math.abs(measureLog10) + Math.abs(E.absLog10(requirement)) + 1);
+  // Below 1e15 an integer is exact in a Number, so the floor recovers one read a few ulps low. Above it the
+  // rounding is as wide as the spacing, so the value is only floored; past 2^53 every Number is an integer.
   if (rules.formula.kind === "log10") {
-    const gained = Math.floor(rules.formula.scale * (ratioLog10 + 1) + 1e-9);
-    return E.from(gained);
+    const gained = scale * (ratioLog10 + 1);
+    if (gained < 1e15) return E.from(floorWithin(gained, scale * (ratioLog10 + slack + 1) * (1 + 4 * Number.EPSILON)));
+    if (Number.isFinite(gained)) return E.from(Math.floor(gained));
+    // The product can pass Number.MAX_VALUE while a big-number engine holds the gain, so add the logs instead.
+    return pow10(E, Math.log10(scale) + Math.log10(ratioLog10 + 1));
   }
-  const gainLog10 = Math.log10(rules.formula.scale) + rules.formula.exponent * ratioLog10;
-  // Below 1e15 an integer is exact in a Number. Above it the floor is lost in the engine's precision anyway.
-  if (gainLog10 < 15) return E.from(Math.floor(Math.pow(10, gainLog10) + 1e-9));
+  const gainLog10 = Math.log10(scale) + rules.formula.exponent * ratioLog10;
+  if (gainLog10 < 15) {
+    const upperLog10 = gainLog10 + rules.formula.exponent * slack;
+    const upper = Math.pow(10, upperLog10) * (1 + 8 * Number.EPSILON * (Math.abs(upperLog10) + 1));
+    return E.from(floorWithin(Math.pow(10, gainLog10), upper));
+  }
+  const gained = Math.pow(10, gainLog10);
+  if (gained <= Number.MAX_SAFE_INTEGER) return E.from(Math.floor(gained));
   return pow10(E, gainLog10);
+}
+
+/**
+ * floor(value), or the next integer when the largest value rounding allows (`upper`) reaches it. Only that adjacent
+ * integer is recovered, an exact value is never moved, and a bound of half a unit or more (a large scale, where the
+ * inputs cannot decide the floor) leaves the plain floor.
+ */
+function floorWithin(value: number, upper: number): number {
+  const next = Math.ceil(value);
+  return next > value && upper >= next && upper - value < 0.5 ? next : Math.floor(value);
 }
 
 /** The prestige multiplier for a total of `points`. */

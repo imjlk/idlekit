@@ -40,7 +40,7 @@ Recipes turn inputs into outputs. Ore becomes ingots, ingots become gears, gears
 | `recipes[].maxLevel` | none | Builds stop here |
 | `recipes[].unlock` | `[]` | `{ recipe, level }` gates. All must hold to build, and to run |
 
-`primary` is reserved. A recipe that consumes its own output, a cycle between recipes through resources, unknown references, and duplicate ids are rejected by `validateScenarioV1`. `primary` can appear on both sides without forming a cycle.
+`primary` is reserved. A recipe that consumes its own output, a cycle between recipes through resources, unknown references, and duplicate ids are rejected by `validateScenarioV1`. `primary` can appear on both sides without forming a cycle. An input of zero, such as `"0"` or `"0.0"`, consumes nothing, so it neither orders recipes nor counts as consuming the recipe's own output.
 
 Vars: `levels` by recipe id, and `stock` by resource id as decimal strings.
 
@@ -71,6 +71,8 @@ Net worth is wallet + `Σ stock * valueInPrimary` + the price paid for every rec
 - `bottleneck`: the recipe whose next level adds the most value, and what limits it
 - `starved`: recipes running below capacity for lack of input
 - `assumptions`: stock already held and storage caps are not part of the steady state
+
+It reads recipe amounts as Numbers and throws a `RangeError` that names the recipe and resource when an amount is past the Number range, such as `"1e309"`, or is positive but reads as `0`, such as `"1e-400"`. An exact zero such as `"0.0"` is accepted.
 
 At the end of the tutorial run it reports `assembler` as the bottleneck and `market` as starved for gears.
 

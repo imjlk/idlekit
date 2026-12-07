@@ -15,6 +15,7 @@ import {
   growthFactor,
   nonNegativeAmount,
   optionalObjectSchema,
+  positiveAmountOf,
   quoteBulkSizes,
   softCapSchema,
 } from "./shared";
@@ -100,7 +101,7 @@ export function createGeneratorCore(modelId: string, params: ExponentialParams):
 
   const production = <N>(E: Engine<N>, level: number): N => {
     const raw = rawProduction(E, level);
-    const startsAt = p.softCap ? amountOf(E, p.softCap.startsAt, modelId, "softCap.startsAt") : undefined;
+    const startsAt = p.softCap ? positiveAmountOf(E, p.softCap.startsAt, modelId, "softCap.startsAt") : undefined;
     return finiteAmount(E, applySoftCap(E, raw, p.softCap, startsAt), modelId, "income");
   };
 
@@ -179,7 +180,7 @@ export function createGeneratorCore(modelId: string, params: ExponentialParams):
     }
     if (p.maxLevel !== undefined && before < p.maxLevel && after >= p.maxLevel) out.push(`${modelId}.max-level`);
     if (p.softCap) {
-      const startsAt = amountOf(ctx.E, p.softCap.startsAt, modelId, "softCap.startsAt");
+      const startsAt = positiveAmountOf(ctx.E, p.softCap.startsAt, modelId, "softCap.startsAt");
       if (ctx.E.cmp(rawProduction(ctx.E, before), startsAt) <= 0 && ctx.E.cmp(rawProduction(ctx.E, after), startsAt) > 0) {
         out.push(`${modelId}.softcap-reached`);
       }
@@ -202,7 +203,7 @@ export function createGeneratorCore(modelId: string, params: ExponentialParams):
       ? {
           softcap: {
             kind: p.softCap.kind,
-            startsAt: { unit: ctx.unit, amount: amountOf(E, p.softCap.startsAt, modelId, "softCap.startsAt") },
+            startsAt: { unit: ctx.unit, amount: positiveAmountOf(E, p.softCap.startsAt, modelId, "softCap.startsAt") },
             ...(p.softCap.strength !== undefined ? { strength: p.softCap.strength } : {}),
           },
         }

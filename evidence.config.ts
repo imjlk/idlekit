@@ -104,7 +104,8 @@ export const disabledClaimLedger = [
     name: "planned requirements stay disabled until their feature PR",
     owner: "idlekit maintainers",
     scope: "docs/requirements/planned/**/*.md",
-    activatesIn: "PR-01",
+    activatesIn:
+      "never as a whole: each requirement activates when its feature PR moves it into docs/requirements/active/",
     reason:
       "Feature requirements become active only when that PR adds a production host and an executed test. Do not enable this claim to fail the whole roadmap, and do not exclude those headings to turn it green.",
   },

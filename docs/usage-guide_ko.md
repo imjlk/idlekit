@@ -93,6 +93,8 @@ idk doctor --fix true --shell zsh
 idk setup plugin-trust --plugin ../../examples/plugins/custom-econ-plugin.ts --out ../../tmp/plugin-trust.json
 ```
 
+`idk doctor`는 셸 rc에 completions 블록이 없으면 경고(`warn`, JSON에서는 `severity: "warning"`)로만 표시하고 전체 결과를 실패로 만들지 않습니다.
+
 권장 interactive 순서:
 
 1. `idk init scenario --wizard`

@@ -98,7 +98,7 @@ function renderEvaluateMarkdown(output: Record<string, any>, unitCode: string, h
     `End net worth is an in-game asset value in ${unitCode} and can be an input to a revenue estimate.`,
     "Revenue and LTV/user use configured or default monetization and retention assumptions. To connect game assets to actual sales, state the exchange rate, revenue model, currency, retention and horizon, and calibrate them against telemetry.",
     "",
-    `| Horizon | End net worth (${unitCode}) | Modeled LTV/user (model currency) |`,
+    `| Horizon | End net worth (${unitCode}) | Modeled LTV/user, net of CPI (model currency) |`,
     "| --- | --- | --- |",
     ...(output.ltv.horizons ?? []).map((point: any) =>
       `| ${point.horizon} | ${point.endNetWorth} | ${point.monetization?.cumulativeLtvPerUser ?? "n/a"} |`),

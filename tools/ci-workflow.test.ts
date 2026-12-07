@@ -50,6 +50,32 @@ const TTSC_GO_CACHE_DIR = "${{ github.workspace }}/node_modules/.cache/ttsc/go-b
 const TTSC_COMMANDS = /bun run (typecheck|test|build|docs:verify|publish:gate|toolchain:smoke|contracts:check)\b/;
 
 describe("CI and release workflow layout", () => {
+  it("runs only local actions or actions pinned to a full commit SHA", () => {
+    const files = [
+      ...new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({ cwd: root }),
+      ...new Bun.Glob(".github/actions/*/action.{yml,yaml}").scanSync({ cwd: root }),
+    ].map((file) => file.replaceAll("\\", "/")).sort();
+    expect(files).toContain(".github/workflows/ci.yml");
+    expect(files).toContain(".github/actions/cargo-binstall/action.yml");
+    for (const file of files) {
+      const text = read(file);
+      const lines = [...text.matchAll(/^\s*(?:-\s+)?uses:\s*(.*)$/gm)].map((match) => match[1]!.trim());
+      for (const line of lines) {
+        const value = line.replace(/\s+#.*$/, "").replace(/^(["'])(.*)\1$/, "$2");
+        const pinned = value.startsWith("./") || /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(value);
+        expect({ file, uses: value, pinned }).toEqual({ file, uses: value, pinned: true });
+      }
+      // Every `uses` the YAML parser sees came through the line scan above.
+      type Node = { uses?: unknown; steps?: Node[]; jobs?: Record<string, Node>; runs?: Node };
+      const doc = parse(text) as Node;
+      const parsed = [
+        ...Object.values(doc.jobs ?? {}).flatMap((job) => [job.uses, ...(job.steps ?? []).map((step) => step.uses)]),
+        ...(doc.runs?.steps ?? []).map((step) => step.uses),
+      ].filter((uses): uses is string => typeof uses === "string");
+      expect({ file, count: lines.length }).toEqual({ file, count: parsed.length });
+    }
+  });
+
   it("bounds every job with a timeout", () => {
     for (const { file, id, job } of allJobs) {
       expect({ file, id, timeout: job["timeout-minutes"] }).toEqual({ file, id, timeout: expect.any(Number) });

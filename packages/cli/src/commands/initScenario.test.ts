@@ -71,7 +71,10 @@ describe("init scenario command", () => {
     const dir = await createTempDir("idlekit-init-name");
     try {
       const outPath = resolve(dir, "my-game-v1.json");
-      runCli(["init", "scenario", "--track", "personal", "--out", outPath, "--name", "Space Miner"]);
+      const init = runCli(["init", "scenario", "--track", "personal", "--out", outPath, "--name", "Space Miner"]);
+      // --name sets the file stem, so the output says where the files went and what to run next.
+      expect(init.stdout).toContain(`--name renamed the output: ${outPath} -> ${resolve(dir, "space-miner-v1.json")}`);
+      expect(init.stdout).toContain(`- validate: idk validate ${resolve(dir, "space-miner-v1.json")}`);
 
       const namedBase = await readJson<any>(resolve(dir, "space-miner-v1.json"));
       const namedCompare = await readJson<any>(resolve(dir, "space-miner-v1-compare-b.json"));

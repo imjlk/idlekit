@@ -29,26 +29,3 @@ bun run bench:sim:suite:check
 ```
 
 `bench:sim:check` is the representative gate. `bench:sim:suite:check` is the scheduled long corpus. `--baseline` reads one artifact or a `bench-sim --out` result, compares each scenario with the entry of the same scenario hash, and does not rewrite the file.
-
-## Verification
-
-Commands below were run from this worktree on macOS arm64 with Bun 1.4.2 and ttsc 0.30.4. Requirement file sha256 `80b0a2d2607501ccb9543783297409274bf80e68b12b2a77a71926ea2291f3b7`. `contracts:check` is unrun. `bench:sim:check` and `bench:sim:suite:check` ran on this macOS host, not on the CI runner.
-
-| Command | Exit |
-|---|---|
-| `bun install --frozen-lockfile` | 0 |
-| `bun test tools/performanceBudget.test.ts` | 0 |
-| `bun run runtime:check` | 0 |
-| `bun tools/bench-planner.ts --runtime-ms 100,200 --nodes 32 --workload 30` | 0 |
-| `bun tools/bench-monte-carlo.ts --runtime-ms 100,200 --draws 0 --workload 30` | 0 |
-| `bun run typecheck` | 0 |
-| `bun run evidence:check` | 0 |
-| `bun run format:check` | 0 |
-| `bun run graph:check` | 0 |
-| `bun run public:check` | 0 |
-| `bun run docs:verify:quick` | 0 |
-| `bun run contracts:check` | unrun |
-| `bun run bench:sim:check` | 0 |
-| `bun run bench:sim:suite:check` | 0 |
-
-`graph:check` left `createPlannerStrategy` to `stepOnce` unobserved at hops 0. The first `evidence:check` exited 2 because the disk could not finish a cold plugin build. The next exited 2 on placeholder reviews. The rerun after those reviews exited 0.

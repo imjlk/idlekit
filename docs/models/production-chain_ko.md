@@ -40,7 +40,7 @@ English version: [production-chain.md](./production-chain.md)
 | `recipes[].maxLevel` | 없음 | 이 레벨에서 건설이 멈춘다 |
 | `recipes[].unlock` | `[]` | `{ recipe, level }` 게이트. 모두 만족해야 건설하고 가동한다 |
 
-`primary`는 예약어다. 자기 출력을 소비하는 레시피, 자원을 통한 레시피 간 순환, 알 수 없는 참조, 중복 id는 `validateScenarioV1`이 거부한다. `primary`는 양쪽에 있어도 순환으로 보지 않는다.
+`primary`는 예약어다. 자기 출력을 소비하는 레시피, 자원을 통한 레시피 간 순환, 알 수 없는 참조, 중복 id는 `validateScenarioV1`이 거부한다. `primary`는 양쪽에 있어도 순환으로 보지 않는다. `"0"`이나 `"0.0"`처럼 0인 입력은 아무것도 소비하지 않으므로 레시피 순서에도, 자기 출력 소비 검사에도 들어가지 않는다.
 
 Vars: 레시피 id별 `levels`, 자원 id별 10진 문자열 `stock`.
 
@@ -71,6 +71,8 @@ Vars: 레시피 id별 `levels`, 자원 id별 10진 문자열 `stock`.
 - `bottleneck`: 다음 레벨이 가장 큰 가치를 더하는 레시피와 그 제약
 - `starved`: 입력 부족으로 용량 이하로 도는 레시피
 - `assumptions`: 이미 보유한 재고와 저장 상한은 정상 상태에 포함하지 않는다
+
+레시피 금액을 Number로 읽으므로 `"1e309"`처럼 Number 범위를 넘거나 `"1e-400"`처럼 양수인데 `0`으로 읽히는 금액이 있으면 레시피와 자원을 밝힌 `RangeError`를 던진다. `"0.0"` 같은 정확한 0은 허용한다.
 
 튜토리얼 실행 끝에서는 `assembler`가 병목, `market`이 기어 부족 상태로 나온다.
 

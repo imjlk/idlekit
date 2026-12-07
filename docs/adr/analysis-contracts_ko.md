@@ -2,22 +2,11 @@
 
 English version: [analysis-contracts.md](./analysis-contracts.md)
 
-| | |
-|---|---|
-| 상태 | 계획 계약으로 채택. 이 기록은 런타임을 바꾸지 않는다. |
-| 기준 | `main` `265c6ed1dad56e474a9b8acd847be42aaa3faa51` |
-| 인벤토리 | [소스 감사](../implementation/source-audit_ko.md) |
-| 날짜 | 2026-09-30 |
-
 이 ADR의 `PR-00`, `TC-01`, `DX-01` 같은 번호는 계획 ID다. GitHub pull request 번호가 아니다.
 
 ## 결정
 
 배포 의존 방향은 `cli → core → money`를 유지한다. `SimState`, `Engine`, `Model`, `Action`, `Strategy`와 model, strategy, objective registry를 재사용한다. 병렬 scenario/policy 체계를 만들지 않고, 이 트랙에서 `@idlekit/analysis`나 `@idlekit/ai` 배포 패키지를 추가하지 않는다.
-
-그 스택 위에서 시뮬레이션 정확성과 분석 의미를 고친다. 첫 정확성 수정 전에 ttsc 툴체인(`TC-01`–`TC-04`)과 conformance harness(`DX-01`)를 둔다. 분석 DTO를 늘리기 전에 구조 validator를 생성한다(`TC-05`, `PR-08` 이전).
-
-이 기록은 그 도구를 구현하지 않는다. `toolchain:doctor`, `graph:check`, `contracts:check`, `test:conformance`, `idk inspect`, `idk analyze`, `ExecutionPlan`, `RunInstance`, `AnalyzerRegistry`는 이후 작업의 이름이다. 현재 API가 아니다.
 
 ## 이후 PR이 공유할 의미
 
@@ -72,28 +61,11 @@ English version: [analysis-contracts.md](./analysis-contracts.md)
 
 ## 툴체인
 
-기준 시점에서 money와 core의 `typecheck` / `build`는 `tsc`를 호출한다. CLI typecheck도 `tsc`이고 CLI 번들은 Bunli다. 테스트는 `bun test`다. manifest는 `ttsc`나 `@ttsc/*`에 의존하지 않는다.
-
-이 구성은 `PR-01` 전에 바뀐다.
-
-| 순서 | 작업 | 끝나는 조건 |
-|---|---|---|
-| 0 | `PR-00` | 이 계약과 소스 감사 |
-| 1 | `TC-01` → `TC-02` → `TC-03` / `TC-04` → `DX-01` | compiler, Bun 변환, Evidence, Graph, conformance 테스트가 실제로 연결됨 |
-| 2 | `TC-05`, `PR-08` 전 | 새 분석 DTO 전에 generator와 drift gate |
-| 3 | `PR-01`–`PR-07` | 결제, 시간 경계, 실행 격리, 관측, 세션 시계, resolved run config |
-| 4 | `PR-08`–`PR-14` | 공통 지표, ETA, reset cycle, 성장 형태, 분포, 실험 |
-| 5 | `DX-02`–`DX-04` | analyzer registry, inspect, 런타임 성능 예산 |
-| 6 | `PR-17` / `PR-18` | 결정적 check, 그다음 선택적 rule judge |
-| 7 | `PR-20` | 선택한 범위의 통합 fixture, 문서, 패키징, consumer gate |
-
 `PR-15`, `PR-16`, `PR-19`, `DX-05`는 선택이다. 기본 경로를 막지 않는다. Jev는 opt-in CLI provider이며 ttsc Evidence/Graph와 다른 계층이다.
 
 `TC-01`은 release metadata에서 호환되는 `ttsc`, `@ttsc/*`, TypeScript, typia 조합 하나를 pin한다. ttsc 설치 실패를 기존 `tsc`나 `tsx`로 통과시키지 않는다. compiler가 요구하는 개발용 Node와 Go host는 `TC-01` 범위다. 제품 Node/브라우저 지원은 범위가 아니다.
 
-root `packageManager`는 `bun@1.3.10`이다. `.github/workflows/ci.yml`, `codeql.yml`, `docs-verify.yml`, `release.yml`은 Bun `1.3.9`를 pin한다. 이 차이는 `TC-01`에서 맞춘다. 이 ADR은 어느 쪽 pin도 바꾸지 않는다.
-
-Evidence와 Graph gate는 이 문서를 merge하는 조건이 아니다. `TC-03`과 `TC-04`가 그 gate를 켜고, 그때 이미 트리에 있는 계약도 대상에 포함한다. active requirement는 이후 `docs/requirements/active/`에 둔다. 이 ADR과 구현 계획은 기능이 끝났다는 증거가 아니다.
+이 ADR과 구현 계획은 기능이 끝났다는 증거가 아니다.
 
 ## 결과
 

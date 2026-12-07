@@ -13,6 +13,8 @@ import {
   modelKey,
   nonNegativeAmount,
   optionalObjectSchema,
+  positiveAmount,
+  positiveAmountOf,
   quoteBulkSizes,
 } from "./shared";
 
@@ -51,7 +53,7 @@ const exchangeSchema = z.object({
   /** Share of the converted amount lost, 0 to below 1. */
   fee: z.number().finite().min(0).lt(1).default(0),
   /** Amount of `from` one manual exchange action converts. */
-  lot: nonNegativeAmount.refine((value) => Number(value) > 0, "lot must be > 0").default("1"),
+  lot: positiveAmount("lot").default("1"),
 });
 
 const autoConvertSchema = z.object({
@@ -247,7 +249,7 @@ export function createMultiCurrencyModel<N, U extends string = string>(
 
   const exchangeAction = (ctx: C, exchange: MultiCurrencyParams["exchanges"][number]): Action<N, U, MultiCurrencyVars> => {
     const E = ctx.E;
-    const lot = amountOf(E, exchange.lot, id, `${exchange.id} lot`);
+    const lot = positiveAmountOf(E, exchange.lot, id, `${exchange.id} lot`);
     const fromPrimary = exchange.from === PRIMARY;
     return {
       id: `exchange.${exchange.id}`,

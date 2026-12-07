@@ -10,6 +10,7 @@
  */
 import { existsSync } from "fs";
 import { resolve } from "path";
+import { RELEASE_PACKAGES } from "./release-packages";
 import type { PinFile } from "./toolchain-host";
 
 const root = resolve(import.meta.dir, "..");
@@ -188,7 +189,7 @@ if (coreDeps.typia !== pins.packages.typia?.version) {
   fail(`@idlekit/core typia is ${String(coreDeps.typia)}, pin is ${pins.packages.typia?.version}`);
 }
 
-for (const rel of ["packages/money/package.json", "packages/core/package.json", "packages/cli/package.json"]) {
+for (const rel of RELEASE_PACKAGES.map((dir) => `${dir}/package.json`)) {
   const pkg = await readJson(resolve(root, rel));
   const names = Object.keys({
     ...((pkg.dependencies ?? {}) as Record<string, string>),
@@ -203,7 +204,7 @@ function commandCalls(script: string, command: string): boolean {
   return new RegExp(`(^|\\s)${command}(\\s|$)`).test(script);
 }
 
-for (const rel of ["packages/money/package.json", "packages/core/package.json", "packages/cli/package.json"]) {
+for (const rel of RELEASE_PACKAGES.map((dir) => `${dir}/package.json`)) {
   const pkg = await readJson(resolve(root, rel));
   const pkgScripts = (pkg.scripts ?? {}) as Record<string, string>;
   if (!commandCalls(pkgScripts.typecheck ?? "", "ttsc")) fail(`${rel} typecheck does not call ttsc`);
