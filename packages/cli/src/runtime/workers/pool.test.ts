@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import ttsc from "@ttsc/unplugin/bun";
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { fileURLToPath, pathToFileURL } from "url";
@@ -609,65 +609,69 @@ export function boundsPoolFailures(): Promise<void> {
 export function refusesUntrustedPlugins(): Promise<void> {
   return (async () => {
     expect(trialPluginBoundary).toBe("plugin-policy-not-widened");
-    const root = join(tmpdir(), `idlekit-dx05-root-${process.pid}`);
-    const outside = join(tmpdir(), `idlekit-dx05-out-${process.pid}`);
-    mkdirSync(root, { recursive: true });
-    mkdirSync(outside, { recursive: true });
-    const outsideFile = join(outside, "plugin.ts");
-    const insideFile = join(root, "plugin.ts");
-    writeFileSync(outsideFile, "export {}\n");
-    writeFileSync(insideFile, "export {}\n");
-    const base = trial(0);
-    const open = await runAnalysisTrial({
-      ...base,
-      pluginPaths: [outsideFile],
-      pluginRoots: [],
-      pluginDigests: {},
-    });
-    expect(open.status).toBe("failed");
-    expect(open.reason).toBe("plugin-trust");
-    // Without a loader, plugin paths fail closed instead of running on the built-ins.
-    const unloaded = await runAnalysisTrial({ ...base, pluginPaths: [insideFile], pluginRoots: [root], pluginDigests: {} });
-    expect(unloaded.reason).toBe("plugin-trust");
-    // The worker entry passes the CLI plugin loader, so the root and digest policy run in the worker.
-    const digest = sha256Hex(readFileSync(insideFile));
-    const checked = await runWorkerPool({
-      tasks: [
-        { ...base, taskId: "escaped", pluginPaths: [outsideFile], pluginRoots: [root], pluginDigests: {} },
-        {
-          ...trial(1),
-          taskId: "mismatch",
-          pluginPaths: [insideFile],
-          pluginRoots: [root],
-          pluginDigests: { [resolve(insideFile)]: digest.replace(/./g, "0").slice(0, digest.length) },
-        },
-      ],
-      workers: 1,
-      budget: { ...defaultExecutionBudget, maxWorkers: 1, taskTimeoutMs: REAL_WORKER_TIMEOUT_MS },
-    });
-    expect(checked.outcomes.map((outcome) => outcome.reason)).toEqual(["plugin-trust", "plugin-trust"]);
-    // A symlink inside a root that resolves outside it is refused: the loader compares realpaths too.
-    // The same valid plugin loads through a real path inside the root, so only the symlink makes the difference.
-    const validInside = join(root, "valid.ts");
-    const validOutside = join(outside, "valid.ts");
-    writeFileSync(validInside, "export default { models: [] };\n");
-    writeFileSync(validOutside, "export default { models: [] };\n");
-    const alias = join(root, "linked-directory");
-    symlinkSync(outside, alias, process.platform === "win32" ? "junction" : "dir");
-    const link = join(alias, "valid.ts");
-    const linked = await runWorkerPool({
-      tasks: [
-        { ...trial(2), taskId: "inside", pluginPaths: [validInside], pluginRoots: [root], pluginDigests: {} },
-        { ...trial(3), taskId: "linked", pluginPaths: [link], pluginRoots: [root], pluginDigests: {} },
-      ],
-      workers: 1,
-      budget: { ...defaultExecutionBudget, maxWorkers: 1, taskTimeoutMs: REAL_WORKER_TIMEOUT_MS },
-    });
-    expect(linked.outcomes.map((outcome) => [outcome.taskId, outcome.status, outcome.reason])).toEqual([
-      ["inside", "ok", "ok"],
-      ["linked", "failed", "plugin-trust"],
-    ]);
-    expect(JSON.stringify(checked).includes(digest)).toBe(false);
+    // Fresh directories per run: a pid-named one collides with what an earlier process left under a reused pid.
+    const root = mkdtempSync(join(tmpdir(), "idlekit-dx05-root-"));
+    const outside = mkdtempSync(join(tmpdir(), "idlekit-dx05-out-"));
+    try {
+      const outsideFile = join(outside, "plugin.ts");
+      const insideFile = join(root, "plugin.ts");
+      writeFileSync(outsideFile, "export {}\n");
+      writeFileSync(insideFile, "export {}\n");
+      const base = trial(0);
+      const open = await runAnalysisTrial({
+        ...base,
+        pluginPaths: [outsideFile],
+        pluginRoots: [],
+        pluginDigests: {},
+      });
+      expect(open.status).toBe("failed");
+      expect(open.reason).toBe("plugin-trust");
+      // Without a loader, plugin paths fail closed instead of running on the built-ins.
+      const unloaded = await runAnalysisTrial({ ...base, pluginPaths: [insideFile], pluginRoots: [root], pluginDigests: {} });
+      expect(unloaded.reason).toBe("plugin-trust");
+      // The worker entry passes the CLI plugin loader, so the root and digest policy run in the worker.
+      const digest = sha256Hex(readFileSync(insideFile));
+      const checked = await runWorkerPool({
+        tasks: [
+          { ...base, taskId: "escaped", pluginPaths: [outsideFile], pluginRoots: [root], pluginDigests: {} },
+          {
+            ...trial(1),
+            taskId: "mismatch",
+            pluginPaths: [insideFile],
+            pluginRoots: [root],
+            pluginDigests: { [resolve(insideFile)]: digest.replace(/./g, "0").slice(0, digest.length) },
+          },
+        ],
+        workers: 1,
+        budget: { ...defaultExecutionBudget, maxWorkers: 1, taskTimeoutMs: REAL_WORKER_TIMEOUT_MS },
+      });
+      expect(checked.outcomes.map((outcome) => outcome.reason)).toEqual(["plugin-trust", "plugin-trust"]);
+      // A symlink inside a root that resolves outside it is refused: the loader compares realpaths too.
+      // The same valid plugin loads through a real path inside the root, so only the symlink makes the difference.
+      const validInside = join(root, "valid.ts");
+      const validOutside = join(outside, "valid.ts");
+      writeFileSync(validInside, "export default { models: [] };\n");
+      writeFileSync(validOutside, "export default { models: [] };\n");
+      const alias = join(root, "linked-directory");
+      symlinkSync(outside, alias, process.platform === "win32" ? "junction" : "dir");
+      const link = join(alias, "valid.ts");
+      const linked = await runWorkerPool({
+        tasks: [
+          { ...trial(2), taskId: "inside", pluginPaths: [validInside], pluginRoots: [root], pluginDigests: {} },
+          { ...trial(3), taskId: "linked", pluginPaths: [link], pluginRoots: [root], pluginDigests: {} },
+        ],
+        workers: 1,
+        budget: { ...defaultExecutionBudget, maxWorkers: 1, taskTimeoutMs: REAL_WORKER_TIMEOUT_MS },
+      });
+      expect(linked.outcomes.map((outcome) => [outcome.taskId, outcome.status, outcome.reason])).toEqual([
+        ["inside", "ok", "ok"],
+        ["linked", "failed", "plugin-trust"],
+      ]);
+      expect(JSON.stringify(checked).includes(digest)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   })();
 }
 
@@ -708,21 +712,24 @@ export function packsWorkerAsset(): Promise<void> {
   return (async () => {
     const bundle = readFileSync(new URL("../../../scripts/cli-bundle.ts", import.meta.url), "utf8");
     expect(bundle.includes("src/runtime/workers/entry.ts")).toBe(true);
-    const outdir = join(tmpdir(), `idlekit-dx05-pack-${process.pid}`);
-    mkdirSync(outdir, { recursive: true });
-    const result = await Bun.build({
-      // fileURLToPath, not URL.pathname, which is /D:/... on Windows.
-      entrypoints: [fileURLToPath(new URL("./entry.ts", import.meta.url))],
-      outdir,
-      target: "bun",
-      format: "esm",
-      plugins: [ttsc()],
-    });
-    expect(result.success).toBe(true);
-    const packed = result.outputs.map((output) => output.path).find((path) => path.endsWith(".js"));
-    expect(packed).toBeDefined();
-    const text = readFileSync(packed!, "utf8");
-    expect(text.includes("idlekit-worker-entry")).toBe(true);
+    const outdir = mkdtempSync(join(tmpdir(), "idlekit-dx05-pack-"));
+    try {
+      const result = await Bun.build({
+        // fileURLToPath, not URL.pathname, which is /D:/... on Windows.
+        entrypoints: [fileURLToPath(new URL("./entry.ts", import.meta.url))],
+        outdir,
+        target: "bun",
+        format: "esm",
+        plugins: [ttsc()],
+      });
+      expect(result.success).toBe(true);
+      const packed = result.outputs.map((output) => output.path).find((path) => path.endsWith(".js"));
+      expect(packed).toBeDefined();
+      const text = readFileSync(packed!, "utf8");
+      expect(text.includes("idlekit-worker-entry")).toBe(true);
+    } finally {
+      rmSync(outdir, { recursive: true, force: true });
+    }
   })();
 }
 
