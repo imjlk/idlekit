@@ -1,5 +1,11 @@
 # @idlekit/money
 
+## 0.3.4 — 2026-12-09
+
+### Patch changes
+
+- [644fb478](https://github.com/imjlk/idlekit/commit/644fb478d22ed1b847611650965e82859f69ffb6) `formatMoney` now rounds the decimal value half away from zero before choosing a suffix, so `950` with 1 digit prints `1aa` (not `0.9aa`) and the Number and break_infinity engines print the same text. Both engines now reject the same corrupt strings in `from` (such as `0x10` or `1abc`) and order `NaN` in `cmp` the same way: equal to itself and above every other value. — Thanks @imjlk!
+
 ## 0.3.3 — 2026-11-05
 
 ### Patch changes
