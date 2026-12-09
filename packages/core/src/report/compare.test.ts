@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { compareScenarios } from "./compare";
+import { compareScenarios, seedComparisonVerdict, type SeedOutcome } from "./compare";
 import type { ScenarioV1 } from "../scenario/types";
 import { alphaInfiniteSuffix } from "../notation/suffixer";
 
@@ -165,5 +165,47 @@ describe("compareScenarios", () => {
 
     expect(out.better).toBe("a");
     expect((out.detail as any).source).toBe("static");
+  });
+});
+
+describe("seedComparisonVerdict", () => {
+  const repeat = (outcome: SeedOutcome, count: number): SeedOutcome[] => Array.from({ length: count }, () => outcome);
+
+  it("names a side only when the win-share interval clears one half", () => {
+    const unanimous = seedComparisonVerdict(repeat("b", 6));
+    expect(unanimous.better).toBe("b");
+    expect(unanimous.wins).toEqual({ a: 0, b: 6, tie: 0 });
+    expect(unanimous.bWinShare?.estimate).toBe(1);
+    expect(unanimous.bWinShare?.lower).toBeCloseTo(0.5407418736, 9);
+    expect(seedComparisonVerdict(repeat("a", 6)).better).toBe("a");
+    // Five of five cannot exclude one half at 95%.
+    const short = seedComparisonVerdict(repeat("b", 5));
+    expect(short.better).toBe("inconclusive");
+    expect(short.bWinShare?.lower).toBeLessThan(0.5);
+    // Nine of ten clears it; seven of ten does not.
+    expect(seedComparisonVerdict([...repeat("a", 9), "b"]).better).toBe("a");
+    expect(seedComparisonVerdict([...repeat("a", 7), ...repeat("b", 3)]).better).toBe("inconclusive");
+  });
+
+  it("drops ties from the decided seeds and calls an all-tie run a tie", () => {
+    const mixed = seedComparisonVerdict([...repeat("tie", 4), ...repeat("b", 6)]);
+    expect(mixed.better).toBe("b");
+    expect(mixed.wins).toEqual({ a: 0, b: 6, tie: 4 });
+    expect(mixed.bWinShare?.estimate).toBe(1);
+    const tied = seedComparisonVerdict(repeat("tie", 3));
+    expect(tied).toEqual({ better: "tie", wins: { a: 0, b: 0, tie: 3 }, confidence: 0.95, bWinShare: null });
+  });
+
+  it("reads the confidence level", () => {
+    // Four of four: the 95% lower bound is 0.398, the 80% one is 0.562.
+    expect(seedComparisonVerdict(repeat("b", 4)).better).toBe("inconclusive");
+    expect(seedComparisonVerdict(repeat("b", 4), 0.8).better).toBe("b");
+  });
+
+  it("refuses an empty run, an unknown outcome, and a confidence outside (0, 1)", () => {
+    expect(() => seedComparisonVerdict([])).toThrow(RangeError);
+    expect(() => seedComparisonVerdict(["undetermined" as SeedOutcome])).toThrow(RangeError);
+    expect(() => seedComparisonVerdict(repeat("tie", 2), 1)).toThrow(RangeError);
+    expect(() => seedComparisonVerdict(repeat("b", 2), 0)).toThrow(RangeError);
   });
 });

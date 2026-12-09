@@ -17,6 +17,13 @@ import { z } from "zod";
 import { seedOption } from "./_shared/seed";
 import { resolveFastMode } from "../lib/fastMode";
 import { betterFromCmp, formatEtaLabel, toComparableEta } from "./_shared/compareEval";
+import {
+  aggregateSeedMetric,
+  compareTrialSeeds,
+  MAX_COMPARE_SEEDS,
+  mergeSeedWarnings,
+  type SeedWarning,
+} from "./_shared/compareSeeds";
 import { loadRegistriesFromFlags, pluginOptions } from "./_shared/plugin";
 import {
   collectExperienceSnapshot,
@@ -30,6 +37,7 @@ import {
 } from "../lib/experience";
 import { defaultRunSeed, pluginDigestValues, resolveEffectiveEngine, resolveStrategySelection } from "../lib/runConfiguration";
 import { scenarioInvalidError, usageError } from "../errors";
+import type { CompareWarning } from "../lib/decisionHints";
 import { buildOutputMeta, deriveDeterministicRunId } from "../io/outputMeta";
 import { writeCommandReplayArtifact } from "../io/replayPolicy";
 import { readScenarioFile } from "../io/readScenario";
@@ -740,6 +748,9 @@ export default defineCommand({
       description: "Max duration for etaToTargetWorth metric simulation",
     }),
     seed: seedOption("Deterministic seed passed to ctx.seed"),
+    seeds: option(z.coerce.number().int().min(2).max(MAX_COMPARE_SEEDS).optional(), {
+      description: "Run A and B on N paired seeds derived from --seed and rank each metric by a 95% exact win-share interval",
+    }),
     "run-id": option(z.string().optional(), {
       description: "Optional run identifier used in output metadata",
     }),
@@ -770,6 +781,9 @@ export default defineCommand({
 
     if (flags.bundle && flags.metric) {
       throw usageError("Use either --metric or --bundle, not both.");
+    }
+    if (flags.seeds !== undefined && maxPoints !== undefined) {
+      throw usageError("--seeds does not draw charts. Chart one trial with --seed <trial seed> from the --seeds output.");
     }
 
     const selectedMetric: CompareMetric | undefined = flags.bundle ? undefined : (flags.metric ?? "endNetWorth");
@@ -818,86 +832,178 @@ export default defineCommand({
       });
 
     const E = engine.engine;
-
-    const aCompiled = compileComparableScenario({
-      scenario: aScenario,
-      E,
-      loaded,
-      flags: {
-        ...flags,
-        seed: effectiveSeed,
-      },
-    });
-    const bCompiled = compileComparableScenario({
-      scenario: bScenario,
-      E,
-      loaded,
-      flags: {
-        ...flags,
-        seed: effectiveSeed,
-      },
-    });
-
-    const ma = measureScenario({
-      compiled: aCompiled,
-      E,
-      targetWorth: flags["target-worth"],
-      maxDuration: flags["max-duration"],
-      chartMaxPoints: maxPoints,
-    });
-    const mb = measureScenario({
-      compiled: bCompiled,
-      E,
-      targetWorth: flags["target-worth"],
-      maxDuration: flags["max-duration"],
-      chartMaxPoints: maxPoints,
-    });
-    const designCache = new Map<
-      CompareMetric,
-      Readonly<{
-        a: ReturnType<typeof measureDesignMetric>;
-        b: ReturnType<typeof measureDesignMetric>;
-      }>
-    >();
-    const getDesignPair = (metric: CompareMetric) => {
-      if (
-        metric !== "timeToMilestone" &&
-        metric !== "visibleChangesPerMinute" &&
-        metric !== "maxNoRewardGapSec"
-      ) {
-        return undefined;
-      }
-      const cached = designCache.get(metric);
-      if (cached) return cached;
-      const pair = {
-        a: measureDesignMetric({
-          compiled: aCompiled,
-          metric,
-          sessionPatternId: flags["session-pattern"],
-          days: flags.days,
-          draws: flags.draws,
-          milestoneKey: effectiveMilestoneKey,
-        }),
-        b: measureDesignMetric({
-          compiled: bCompiled,
-          metric,
-          sessionPatternId: flags["session-pattern"],
-          days: flags.days,
-          draws: flags.draws,
-          milestoneKey: effectiveMilestoneKey,
-        }),
-      };
-      designCache.set(metric, pair);
-      return pair;
-    };
-
     const seed = effectiveSeed;
+    const seedCount = flags.seeds;
+
+    /** One seeded measurement of A and B: the whole single-seed compare at `trialSeed`, before any output. */
+    function measureTrial(trialSeed: number) {
+      const trialFlags = { ...flags, seed: trialSeed };
+      const aCompiled = compileComparableScenario({ scenario: aScenario, E, loaded, flags: trialFlags });
+      const bCompiled = compileComparableScenario({ scenario: bScenario, E, loaded, flags: trialFlags });
+
+      const ma = measureScenario({
+        compiled: aCompiled,
+        E,
+        targetWorth: flags["target-worth"],
+        maxDuration: flags["max-duration"],
+        chartMaxPoints: maxPoints,
+      });
+      const mb = measureScenario({
+        compiled: bCompiled,
+        E,
+        targetWorth: flags["target-worth"],
+        maxDuration: flags["max-duration"],
+        chartMaxPoints: maxPoints,
+      });
+      const designCache = new Map<
+        CompareMetric,
+        Readonly<{
+          a: ReturnType<typeof measureDesignMetric>;
+          b: ReturnType<typeof measureDesignMetric>;
+        }>
+      >();
+      const getDesignPair = (metric: CompareMetric) => {
+        if (
+          metric !== "timeToMilestone" &&
+          metric !== "visibleChangesPerMinute" &&
+          metric !== "maxNoRewardGapSec"
+        ) {
+          return undefined;
+        }
+        const cached = designCache.get(metric);
+        if (cached) return cached;
+        const pair = {
+          a: measureDesignMetric({
+            compiled: aCompiled,
+            metric,
+            sessionPatternId: flags["session-pattern"],
+            days: flags.days,
+            draws: flags.draws,
+            milestoneKey: effectiveMilestoneKey,
+          }),
+          b: measureDesignMetric({
+            compiled: bCompiled,
+            metric,
+            sessionPatternId: flags["session-pattern"],
+            days: flags.days,
+            draws: flags.draws,
+            milestoneKey: effectiveMilestoneKey,
+          }),
+        };
+        designCache.set(metric, pair);
+        return pair;
+      };
+
+      const warningsByMessage = new Map<string, { code: string; metrics: CompareMetric[] }>();
+      function warn(code: string, metrics: readonly CompareMetric[], message: string): void {
+        const warning = warningsByMessage.get(message);
+        if (warning) warning.metrics.push(...metrics);
+        else warningsByMessage.set(message, { code, metrics: [...metrics] });
+      }
+      const amountMetrics = selectedMetrics.filter((metric) => ["endMoney", "endNetWorth", "etaToTargetWorth"].includes(metric));
+      if (amountMetrics.length && aScenario.unit.code !== bScenario.unit.code) {
+        warn("currency-unit", amountMetrics, `Currency units differ (A: ${aScenario.unit.code}, B: ${bScenario.unit.code}). Compare monetary values in a common unit.`);
+      }
+      const economyMetrics = selectedMetrics.filter((metric) => ["endMoney", "endNetWorth", "droppedRate"].includes(metric));
+      if (economyMetrics.length) {
+        const aElapsed = runElapsedSec(ma.run);
+        const bElapsed = runElapsedSec(mb.run);
+        if (differentTimes(aElapsed, bElapsed)) {
+          warn("economy-duration", economyMetrics, `Economy runs cover different elapsed durations (A: ${aElapsed}s, B: ${bElapsed}s). Set a common --duration and check whether either run stopped early.`);
+        }
+      }
+      // A selected end-money or net-worth metric fails on a non-finite end below. Other metrics only report it.
+      if ([ma.endMoney, ma.endNetWorth, mb.endMoney, mb.endNetWorth].some((amount) => !E.isFinite(amount))) {
+        warn("economy-nonfinite", [], "The full-duration economy run left the selected engine's finite range; its end values are reported but not ranked.");
+      }
+      // First pass: record the comparison warnings of every metric. Results are built after, so a metric flagged
+      // by any warning is withheld from every result's ranking and insights.
+      const designPairs = selectedMetrics.map((metric) => {
+        const design = getDesignPair(metric);
+        if (design) {
+          const aSessions = design.a.sessions;
+          const bSessions = design.b.sessions;
+          if (aSessions.length !== bSessions.length) {
+            warn("design-draw-count", [metric], `Design measurements use different draw counts (A: ${aSessions.length}, B: ${bSessions.length}).`);
+          }
+          const aHorizons = aSessions.map((session) => session.horizonSec);
+          const bHorizons = bSessions.map((session) => session.horizonSec);
+          if (timeSamplesDiffer(aHorizons, bHorizons)) {
+            warn("design-horizon", [metric], `Measured design sessions cover different horizons (A: ${describeTimes(aHorizons)}, B: ${describeTimes(bHorizons)}).`);
+          }
+          const aActive = aSessions.map((session) => session.activeSec);
+          const bActive = bSessions.map((session) => session.activeSec);
+          if (timeSamplesDiffer(aActive, bActive)) {
+            warn("design-active-time", [metric], `Measured design sessions include different active play time (A: ${describeTimes(aActive)}, B: ${describeTimes(bActive)}).`);
+          }
+          const aReward = aSessions.map((session) => session.rewardSec);
+          const bReward = bSessions.map((session) => session.rewardSec);
+          if (timeSamplesDiffer(aReward, bReward)) {
+            warn("design-reward-time", [metric], `Measured design sessions include different rewarded durations (A: ${describeTimes(aReward)}, B: ${describeTimes(bReward)}); milestone times follow the reward clock.`);
+          }
+          const aElapsed = aSessions.map((session) => session.elapsedSec);
+          const bElapsed = bSessions.map((session) => session.elapsedSec);
+          if (timeSamplesDiffer(aElapsed, bElapsed)) {
+            warn("design-elapsed-time", [metric], `Measured design sessions cover different wall elapsed durations (A: ${describeTimes(aElapsed)}, B: ${describeTimes(bElapsed)}).`);
+          }
+          if ([...aSessions, ...bSessions].some((session) => session.budgetStops > 0)) {
+            warn("design-step-limit", [metric], "Active play hit maxSteps in one or more measured design sessions; progression rates and waits describe the shortened play time.");
+          }
+        }
+        return design;
+      });
+      // Economy metrics come from one seeded run per side. Design metrics come from their measured draws.
+      const rankedSamples = Math.min(...designPairs.map((design) =>
+        design ? Math.min(design.a.sessions.length, design.b.sessions.length) : 1));
+      const warnings = Array.from(warningsByMessage, ([message, warning]) => ({ ...warning, message }));
+      const flagged = new Set<string>(warnings.flatMap((warning) => warning.metrics));
+      // A metric measured under mismatched conditions is not ranked. JSON, Markdown, and the chart read these
+      // same results; the measured ranking stays in `detail.measuredBetter`.
+      const results = selectedMetrics.map((metric, index) =>
+        buildSingleCompareOutput({
+          metric,
+          E,
+          aScenario,
+          bScenario,
+          ma,
+          mb,
+          da: designPairs[index]?.a,
+          db: designPairs[index]?.b,
+          maxDuration: flags["max-duration"],
+          withheld: flagged,
+        }));
+      return { ma, mb, designPairs, warnings, flagged, rankedSamples, results };
+    }
+
+    type Trial = ReturnType<typeof measureTrial> & Readonly<{ seed: number }>;
+    /** Sorts trial indexes by one side's value of the metric at `index`, in the order its decision uses. */
+    function trialOrder(trials: readonly Trial[], metric: CompareMetric, index: number, side: "a" | "b") {
+      const economy = (at: number) => (side === "a" ? trials[at]!.ma : trials[at]!.mb);
+      switch (metric) {
+        case "endMoney":
+          return (left: number, right: number) => E.cmp(economy(left).endMoney, economy(right).endMoney);
+        case "endNetWorth":
+          return (left: number, right: number) => E.cmp(economy(left).endNetWorth, economy(right).endNetWorth);
+        case "droppedRate":
+          return (left: number, right: number) => economy(left).droppedRate - economy(right).droppedRate;
+        case "etaToTargetWorth": {
+          const eta = (at: number) => toComparableEta(economy(at).etaToTargetWorth, flags["max-duration"]) ?? 0;
+          return (left: number, right: number) => eta(left) - eta(right);
+        }
+        default: {
+          const design = (at: number) => trials[at]!.designPairs[index]?.[side].value ?? 0;
+          return (left: number, right: number) => design(left) - design(right);
+        }
+      }
+    }
+
     const runId =
       flags["run-id"] ??
       deriveDeterministicRunId({
         command: "compare",
         seed,
-        scope: identity,
+        // The trial count changes what the run reports, not its base seed, so trial i keeps its seed as N grows.
+        scope: seedCount === undefined ? identity : { ...identity, seeds: seedCount },
       });
     const outputMeta = buildOutputMeta({
       command: "compare",
@@ -911,85 +1017,30 @@ export default defineCommand({
       pluginDigest: loaded.pluginDigest,
       effectiveEngine: engine.effectiveId,
     });
-    const warningsByMessage = new Map<string, { code: string; metrics: CompareMetric[] }>();
-    function warn(code: string, metrics: readonly CompareMetric[], message: string): void {
-      const warning = warningsByMessage.get(message);
-      if (warning) warning.metrics.push(...metrics);
-      else warningsByMessage.set(message, { code, metrics: [...metrics] });
+
+    let single: ReturnType<typeof measureTrial> | undefined;
+    let results: Record<string, unknown>[];
+    let comparisonWarnings: readonly (CompareWarning | SeedWarning)[];
+    if (seedCount === undefined) {
+      single = measureTrial(seed);
+      results = single.results;
+      comparisonWarnings = single.warnings;
+    } else {
+      const trials: Trial[] = compareTrialSeeds(seed, seedCount).map((trialSeed) => ({ ...measureTrial(trialSeed), seed: trialSeed }));
+      comparisonWarnings = mergeSeedWarnings(trials);
+      const withheld = new Set<string>(comparisonWarnings.flatMap((warning) => warning.metrics));
+      results = selectedMetrics.map((metric, index) =>
+        aggregateSeedMetric({
+          metric,
+          baseSeed: seed,
+          withheld: withheld.has(metric),
+          trials: trials.map((trial) => ({ seed: trial.seed, result: trial.results[index]! })),
+          order: { a: trialOrder(trials, metric, index, "a"), b: trialOrder(trials, metric, index, "b") },
+        }));
     }
-    const amountMetrics = selectedMetrics.filter((metric) => ["endMoney", "endNetWorth", "etaToTargetWorth"].includes(metric));
-    if (amountMetrics.length && aScenario.unit.code !== bScenario.unit.code) {
-      warn("currency-unit", amountMetrics, `Currency units differ (A: ${aScenario.unit.code}, B: ${bScenario.unit.code}). Compare monetary values in a common unit.`);
-    }
-    const economyMetrics = selectedMetrics.filter((metric) => ["endMoney", "endNetWorth", "droppedRate"].includes(metric));
-    if (economyMetrics.length) {
-      const aElapsed = runElapsedSec(ma.run);
-      const bElapsed = runElapsedSec(mb.run);
-      if (differentTimes(aElapsed, bElapsed)) {
-        warn("economy-duration", economyMetrics, `Economy runs cover different elapsed durations (A: ${aElapsed}s, B: ${bElapsed}s). Set a common --duration and check whether either run stopped early.`);
-      }
-    }
-    // A selected end-money or net-worth metric fails on a non-finite end below. Other metrics only report it.
-    if ([ma.endMoney, ma.endNetWorth, mb.endMoney, mb.endNetWorth].some((amount) => !E.isFinite(amount))) {
-      warn("economy-nonfinite", [], "The full-duration economy run left the selected engine's finite range; its end values are reported but not ranked.");
-    }
-    // First pass: record the comparison warnings of every metric. Results are built after, so a metric flagged
-    // by any warning is withheld from every result's ranking and insights.
-    const designPairs = selectedMetrics.map((metric) => {
-      const design = getDesignPair(metric);
-      if (design) {
-        const aSessions = design.a.sessions;
-        const bSessions = design.b.sessions;
-        if (aSessions.length !== bSessions.length) {
-          warn("design-draw-count", [metric], `Design measurements use different draw counts (A: ${aSessions.length}, B: ${bSessions.length}).`);
-        }
-        const aHorizons = aSessions.map((session) => session.horizonSec);
-        const bHorizons = bSessions.map((session) => session.horizonSec);
-        if (timeSamplesDiffer(aHorizons, bHorizons)) {
-          warn("design-horizon", [metric], `Measured design sessions cover different horizons (A: ${describeTimes(aHorizons)}, B: ${describeTimes(bHorizons)}).`);
-        }
-        const aActive = aSessions.map((session) => session.activeSec);
-        const bActive = bSessions.map((session) => session.activeSec);
-        if (timeSamplesDiffer(aActive, bActive)) {
-          warn("design-active-time", [metric], `Measured design sessions include different active play time (A: ${describeTimes(aActive)}, B: ${describeTimes(bActive)}).`);
-        }
-        const aReward = aSessions.map((session) => session.rewardSec);
-        const bReward = bSessions.map((session) => session.rewardSec);
-        if (timeSamplesDiffer(aReward, bReward)) {
-          warn("design-reward-time", [metric], `Measured design sessions include different rewarded durations (A: ${describeTimes(aReward)}, B: ${describeTimes(bReward)}); milestone times follow the reward clock.`);
-        }
-        const aElapsed = aSessions.map((session) => session.elapsedSec);
-        const bElapsed = bSessions.map((session) => session.elapsedSec);
-        if (timeSamplesDiffer(aElapsed, bElapsed)) {
-          warn("design-elapsed-time", [metric], `Measured design sessions cover different wall elapsed durations (A: ${describeTimes(aElapsed)}, B: ${describeTimes(bElapsed)}).`);
-        }
-        if ([...aSessions, ...bSessions].some((session) => session.budgetStops > 0)) {
-          warn("design-step-limit", [metric], "Active play hit maxSteps in one or more measured design sessions; progression rates and waits describe the shortened play time.");
-        }
-      }
-      return design;
-    });
-    // Economy metrics come from one seeded run per side. Design metrics come from their measured draws.
-    const rankedSamples = Math.min(...designPairs.map((design) =>
-      design ? Math.min(design.a.sessions.length, design.b.sessions.length) : 1));
-    const comparisonWarnings = Array.from(warningsByMessage, ([message, warning]) => ({ ...warning, message }));
     const flagged = new Set<string>(comparisonWarnings.flatMap((warning) => warning.metrics));
-    // A metric measured under mismatched conditions is not ranked. JSON, Markdown, and the chart read these
-    // same results; the measured ranking stays in `detail.measuredBetter`.
-    const results = selectedMetrics.map((metric, index) =>
-      buildSingleCompareOutput({
-        metric,
-        E,
-        aScenario,
-        bScenario,
-        ma,
-        mb,
-        da: designPairs[index]?.a,
-        db: designPairs[index]?.b,
-        maxDuration: flags["max-duration"],
-        withheld: flagged,
-      }));
     const undetermined = results.filter((result) => result.better === "undetermined").length;
+    const inconclusive = results.filter((result) => result.better === "inconclusive").length;
     const output =
       flags.bundle
         ? {
@@ -1002,13 +1053,14 @@ export default defineCommand({
                 b: results.filter((result) => result.better === "b").length,
                 tie: results.filter((result) => result.better === "tie").length,
                 ...(undetermined > 0 ? { undetermined } : {}),
+                ...(inconclusive > 0 ? { inconclusive } : {}),
               },
             },
           }
         : results[0]!;
 
     const reportMeta = comparisonWarnings.length ? { ...outputMeta, comparisonWarnings } : outputMeta;
-    if (maxPoints !== undefined) {
+    if (maxPoints !== undefined && single) {
       await writeChartArtifacts(
         flags,
         createChartData({
@@ -1018,7 +1070,7 @@ export default defineCommand({
           compare: {
             labels: { a: aPath, b: bPath },
             kpis: compareReportKpis(results, flagged),
-            ...(ma.progression && mb.progression ? { progression: { a: ma.progression, b: mb.progression } } : {}),
+            ...(single.ma.progression && single.mb.progression ? { progression: { a: single.ma.progression, b: single.mb.progression } } : {}),
           },
         }),
       );
@@ -1047,7 +1099,8 @@ export default defineCommand({
       outPath: flags.out,
       data: flags.format === "md" ? renderCompareMarkdown({
         aPath, bPath, settingsLines, results, milestoneKey: effectiveMilestoneKey,
-        warnings: comparisonWarnings, samples: rankedSamples,
+        warnings: comparisonWarnings, samples: single?.rankedSamples,
+        ...(seedCount === undefined ? {} : { seeds: { count: seedCount, baseSeed: seed } }),
       }) : output,
       meta: reportMeta,
     });

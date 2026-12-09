@@ -93,6 +93,58 @@ export function quantileInterval(sorted: readonly number[], q: number, confidenc
   return { lower: sorted[lowRank - 1]!, upper: sorted[highRank - 1]! };
 }
 
+/** Binomial probabilities P(X = 0..n) at success probability p in (0, 1), from the pmf ratio in log space. */
+function binomialPmf(n: number, p: number): number[] {
+  const logRatio = Math.log(p) - Math.log1p(-p);
+  let logPmf = n * Math.log1p(-p);
+  const pmf: number[] = [];
+  for (let k = 0; k <= n; k += 1) {
+    pmf.push(Math.exp(logPmf));
+    logPmf += Math.log(n - k) - Math.log(k + 1) + logRatio;
+  }
+  return pmf;
+}
+
+/** The p in (0, 1) where an increasing function of p crosses `target`, by bisection to double precision. */
+function crossing(increasing: (p: number) => number, target: number): number {
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 200 && high - low > Number.EPSILON * high; i += 1) {
+    const mid = (low + high) / 2;
+    if (increasing(mid) < target) low = mid;
+    else high = mid;
+  }
+  return (low + high) / 2;
+}
+
+/**
+ * Exact two-sided (Clopper-Pearson) interval for a binomial proportion with `successes` of `trials`.
+ *
+ * The lower bound is the p where P(X >= successes) is (1 - confidence) / 2, and the upper bound the p where
+ * P(X <= successes) is. Both tails are summed from the exact binomial terms, so each holds at most that share at
+ * any true p. No successes give a lower bound of 0 and no failures an upper bound of 1. Six of six successes give a
+ * 95% lower bound of 0.025^(1/6) ≈ 0.541, so a unanimous split needs at least six trials to exclude one half.
+ * Throws when trials is not a positive integer, successes is not an integer in [0, trials], or confidence is
+ * outside (0, 1).
+ */
+export function binomialProportionInterval(successes: number, trials: number, confidence = 0.95): ConfidenceInterval {
+  if (!Number.isInteger(trials) || trials < 1) throw new RangeError("trials must be a positive integer");
+  if (!Number.isInteger(successes) || successes < 0 || successes > trials) {
+    throw new RangeError("successes must be an integer in [0, trials]");
+  }
+  if (!(confidence > 0 && confidence < 1)) throw new RangeError("confidence must be in (0, 1)");
+  const tail = (1 - confidence) / 2;
+  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+  const lower = successes === 0
+    ? 0
+    : crossing((p) => sum(binomialPmf(trials, p).slice(successes)), tail);
+  // P(X <= successes) falls as p grows, so its complement P(X > successes) rises through 1 - tail.
+  const upper = successes === trials
+    ? 1
+    : crossing((p) => sum(binomialPmf(trials, p).slice(successes + 1)), 1 - tail);
+  return { lower, upper };
+}
+
 /**
  * Mean, spread, quantiles, and their confidence intervals for a set of finite draws.
  * Throws on an empty set, a non-finite value, a quantile outside [0, 1], or a confidence outside (0, 1).

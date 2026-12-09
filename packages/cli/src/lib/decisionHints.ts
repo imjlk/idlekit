@@ -247,7 +247,7 @@ export type CompareWarning = Readonly<{ code: string; metrics: readonly string[]
 /**
  * Hints for A/B compare reports, from KPI rows and the comparison warnings.
  * `samples` is the fewest seeded runs behind a ranked KPI on either side (default 1). A lead from one seeded run
- * per side can be seed noise, so the hint asks for more seeds instead of recommending a side.
+ * per side can be seed noise, so the hint asks for a `--seeds` run instead of recommending a side.
  */
 export function compareDecisionHints(args: Readonly<{
   rows: readonly CompareKpiRow[];
@@ -272,7 +272,7 @@ export function compareDecisionHints(args: Readonly<{
   }
   const samples = Math.max(1, Math.floor(args.samples ?? 1));
   const scope = samples > 1 ? `over ${samples} draws per side` : "in one seeded run per side";
-  const rerun = "rerun both scenarios with other `--seed` values (and more `--draws` for design metrics)";
+  const rerun = "rerun with `--seeds 6` or more to rank by paired seeds (and more `--draws` for design metrics)";
   const lead = (side: "A" | "B", wins: readonly CompareKpiRow[]) =>
     `${side} leads on ${wins.length} of ${args.rows.length} KPI(s) (${wins.map((row) => `\`${row.metric}\` ${change(row)}`).join(", ")}) ${scope}.`;
   if (args.warnings.some((warning) => warning.metrics.length > 0)) {
@@ -294,6 +294,79 @@ export function compareDecisionHints(args: Readonly<{
   }
   for (const row of args.rows) {
     if (row.better === "undetermined") risks.push(`\`${row.metric}\` could not be ranked.`);
+  }
+  if (args.warnings.length > 0) {
+    risks.push(`See Comparison notes for ${args.warnings.length} measurement warning(s).`);
+  }
+  return { bottlenecks, adjustments, risks };
+}
+
+/** One metric of a `compare --seeds` report: medians, seed wins, and the verdict. */
+export type CompareSeedRow = Readonly<{
+  metric: string;
+  better: string;
+  a: string | null;
+  b: string | null;
+  wins: Readonly<{ a: number; b: number; tie: number }>;
+  bWinShare: Readonly<{ estimate: number; lower: number; upper: number }> | null;
+}>;
+
+/** Fewest decided seeds whose unanimous split can clear `confidence`: the n with 0.5^n < (1 - confidence) / 2. */
+export function minUnanimousSeeds(confidence: number): number {
+  if (!(confidence > 0 && confidence < 1)) throw new RangeError("confidence must be in (0, 1)");
+  const tail = (1 - confidence) / 2;
+  let seeds = 1;
+  while (0.5 ** seeds >= tail) seeds += 1;
+  return seeds;
+}
+
+/**
+ * Hints for `compare --seeds`. A side is named only for metrics whose seed verdict cleared the confidence level, so
+ * the hints never ask for more seeds on a ranked metric. An inconclusive metric gets a risk line with its split, and
+ * a unanimous split that is too short to clear the level says how many seeds it needs.
+ */
+export function compareSeedDecisionHints(args: Readonly<{
+  rows: readonly CompareSeedRow[];
+  warnings: readonly CompareWarning[];
+  seeds: number;
+  confidence: number;
+}>): DecisionHints {
+  const bottlenecks: string[] = [];
+  const adjustments: string[] = [];
+  const risks: string[] = [];
+  const level = `${fmt(args.confidence * 100)}%`;
+  const scope = `over ${args.seeds} paired seeds at ${level} confidence`;
+  const decided = (row: CompareSeedRow) => row.wins.a + row.wins.b;
+  const listMetrics = (rows: readonly CompareSeedRow[]) => rows.map((row) => `\`${row.metric}\``).join(", ");
+  const aWins = args.rows.filter((row) => row.better === "a");
+  const bWins = args.rows.filter((row) => row.better === "b");
+  const open = args.rows.filter((row) => row.better === "inconclusive");
+  for (const row of aWins) {
+    bottlenecks.push(`B trails A on \`${row.metric}\`: A wins ${row.wins.a} of ${decided(row)} decided seeds (median ${row.a ?? "n/a"} → ${row.b ?? "n/a"}).`);
+  }
+  if (args.warnings.some((warning) => warning.metrics.length > 0)) {
+    adjustments.push("Repeat the flagged measurements under matching conditions before choosing a scenario.");
+  } else if (args.rows.length > 0) {
+    if (aWins.length && bWins.length) {
+      adjustments.push(`A wins on ${listMetrics(aWins)}. B wins on ${listMetrics(bWins)} ${scope}. Choose the scenario that improves your primary KPI.`);
+    } else if (bWins.length) {
+      adjustments.push(`B wins on ${listMetrics(bWins)} ${scope}. Move toward B if those KPIs match the design intent.`);
+    } else if (aWins.length) {
+      adjustments.push(`A wins on ${listMetrics(aWins)} ${scope}. Keep A unless another KPI matters more for the design intent.`);
+    } else if (open.length) {
+      adjustments.push(`No selected KPI separates A and B ${scope}. Add seeds with \`--seeds\`, or narrow the change with \`idk experiment\`.`);
+    } else {
+      adjustments.push("Every seed ties on the selected KPIs. Use another intent-relevant measurement to distinguish the scenarios.");
+    }
+  }
+  const needed = minUnanimousSeeds(args.confidence);
+  for (const row of args.rows) {
+    if (row.better === "undetermined") risks.push(`\`${row.metric}\` could not be ranked.`);
+    if (row.better !== "inconclusive" || !row.bWinShare) continue;
+    risks.push(`\`${row.metric}\` is inconclusive: B wins ${row.wins.b} of ${decided(row)} decided seeds, and its win share interval ${fmt(row.bWinShare.lower)}–${fmt(row.bWinShare.upper)} includes one half.`);
+    if ((row.wins.a === 0 || row.wins.b === 0) && decided(row) < needed) {
+      risks.push(`A unanimous split needs at least ${needed} decided seeds to clear ${level} confidence; \`${row.metric}\` has ${decided(row)}.`);
+    }
   }
   if (args.warnings.length > 0) {
     risks.push(`See Comparison notes for ${args.warnings.length} measurement warning(s).`);

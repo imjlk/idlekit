@@ -86,6 +86,19 @@ describe("output schema contracts", () => {
     });
   }, 180000);
 
+  it("compare --seeds output follows schema", () => {
+    const base = "../../examples/tutorials/30-lucky-forge-v1.json";
+    const args = ["--seeds", "3", "--seed", "7", "--duration", "120", "--format", "json"];
+    const single = runCliJson(["compare", base, base, ...args]);
+    const bundle = runCliJson(["compare", base, "../../examples/tutorials/26-exponential-forge-v1.json", "--bundle", "economy", ...args]);
+    return readSchema("compare.output.schema.json").then((schema) => {
+      validateBySchema(schema, single, "compare.output.schema.json");
+      validateBySchema(schema, bundle, "compare.output.schema.json");
+      expect(single.seeds.trials).toHaveLength(3);
+      expect(bundle.results.every((result: { seeds?: unknown }) => result.seeds !== undefined)).toBeTrue();
+    });
+  }, 180000);
+
   it("experience output follows schema", () => {
     const out = runCliJson([
       "experience",
