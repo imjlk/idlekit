@@ -342,6 +342,24 @@ bun run --cwd packages/cli dev -- compare ../../examples/tutorials/01-cafe-basel
   --format json
 ```
 
+여러 시드로 판정:
+
+```bash
+bun run --cwd packages/cli dev -- compare ../../examples/tutorials/30-lucky-forge-v1.json ../../tmp/lucky-forge-b.json \
+  --metric endNetWorth \
+  --seeds 10 \
+  --format md
+```
+
+B(`../../tmp/lucky-forge-b.json`)는 `30-lucky-forge-v1.json`에서 `model.params.stochastic.crit.chance`만 바꾼 사본이다.
+
+
+- `--seeds <n>`(`review compare` 포함)은 A와 B를 `n`개의 짝지은 시드로 실행한다. 2~1000 정수다. `i`번째 시행은 `logicalDrawSeed(seed, i)`를 쓰고, `seed`는 `--seed` 또는 기본 시드다. 그래서 `n`을 늘려도 앞 시행의 시드는 그대로이고, `compare --seed <시행 시드>`로 한 시행을 재현할 수 있다.
+- 지표마다 A 승, B 승, 동률인 시드를 세고, 동률을 뺀 나머지에서 B가 이긴 비율에 정확한(Clopper-Pearson) 95% 구간을 붙인다. 구간이 1/2보다 위면 `better`는 `b`, 아래면 `a`, 모든 시드가 동률이면 `tie`, 그 밖에는 `inconclusive`다. 한쪽이 모두 이겨도 승패가 난 시드가 6개 이상이어야 95%를 넘는다.
+- `measured`는 각 쪽의 하위 중앙값 시행 값이다. `seeds`에는 승패 수, 구간, 양쪽 범위, 모든 시행이 들어간다.
+- 어느 시행이든 비교 경고가 나면 그 지표는 순위를 내지 않는다(`undetermined`). `_meta.comparisonWarnings`는 경고를 낸 시행 시드를 함께 적는다.
+- `--seeds`는 run id를 바꾸지만 기본 시드는 바꾸지 않는다. 차트는 그리지 않으므로, 한 시행을 `--seed`로 따로 그린다.
+
 주의:
 
 - `etaToTargetWorth` metric은 `--target-worth`가 필수입니다.
@@ -350,6 +368,7 @@ bun run --cwd packages/cli dev -- compare ../../examples/tutorials/01-cafe-basel
 
 - `detail.source`
 - `measured.a`, `measured.b`
+- `seeds`(`--seeds`일 때): `wins`, `bWinShare`, `range`, `trials`
 - `insights.drivers`
 
 ### 3.8 전략 튜닝

@@ -4,10 +4,13 @@ import { buildCompareKpiRows } from "@idlekit/core";
 import {
   PACING_TARGETS,
   compareDecisionHints,
+  compareSeedDecisionHints,
   experienceDecisionHints,
   experimentDecisionHints,
   renderDecisionHints,
+  minUnanimousSeeds,
   slowWindowSummary,
+  type CompareSeedRow,
   type ExperienceHintInput,
 } from "./decisionHints";
 
@@ -119,13 +122,55 @@ describe("decision hints", () => {
     const single = compareDecisionHints({ rows, warnings: [] });
     expect(single.adjustments[0]).toContain("B leads on 1 of 2 KPI(s) (`endNetWorth` +20%)");
     expect(single.adjustments[0]).toContain("one seeded run per side");
-    expect(single.adjustments[0]).toContain("--seed");
+    expect(single.adjustments[0]).toContain("`--seeds 6`");
     expect(single.adjustments[0]).not.toMatch(/Move toward B\.|Keep A\./);
     const aRows = rows.map((row) => row.better === "b" ? { ...row, better: "a" as const } : row);
     expect(compareDecisionHints({ rows: aRows, warnings: [] }).adjustments[0]).toContain("one seeded run per side");
     const drawn = compareDecisionHints({ rows, warnings: [], samples: 16 });
     expect(drawn.adjustments[0]).toContain("over 16 draws per side");
     expect(drawn.adjustments[0]).not.toContain("--seed");
+  });
+
+  it("names a side for seed verdicts only and explains an inconclusive split", () => {
+    const row = (metric: string, better: string, wins: CompareSeedRow["wins"], bWinShare: CompareSeedRow["bWinShare"]): CompareSeedRow =>
+      ({ metric, better, a: "100", b: "120", wins, bWinShare });
+    const won = compareSeedDecisionHints({
+      rows: [row("endNetWorth", "b", { a: 0, b: 8, tie: 0 }, { estimate: 1, lower: 0.631, upper: 1 })],
+      warnings: [], seeds: 8, confidence: 0.95,
+    });
+    expect(won.adjustments).toEqual(["B wins on `endNetWorth` over 8 paired seeds at 95% confidence. Move toward B if those KPIs match the design intent."]);
+    expect(won.risks).toEqual([]);
+    const short = compareSeedDecisionHints({
+      rows: [row("endNetWorth", "inconclusive", { a: 0, b: 3, tie: 0 }, { estimate: 1, lower: 0.292, upper: 1 })],
+      warnings: [], seeds: 3, confidence: 0.95,
+    });
+    expect(short.adjustments[0]).toContain("No selected KPI separates A and B over 3 paired seeds");
+    expect(short.adjustments[0]).toContain("`--seeds`");
+    expect(short.risks).toEqual([
+      "`endNetWorth` is inconclusive: B wins 3 of 3 decided seeds, and its win share interval 0.292–1 includes one half.",
+      "A unanimous split needs at least 6 decided seeds to clear 95% confidence; `endNetWorth` has 3.",
+    ]);
+    const split = compareSeedDecisionHints({
+      rows: [
+        row("endMoney", "a", { a: 9, b: 1, tie: 0 }, { estimate: 0.1, lower: 0.003, upper: 0.445 }),
+        row("droppedRate", "tie", { a: 0, b: 0, tie: 10 }, null),
+        row("visibleChangesPerMinute", "inconclusive", { a: 4, b: 6, tie: 0 }, { estimate: 0.6, lower: 0.262, upper: 0.878 }),
+      ],
+      warnings: [], seeds: 10, confidence: 0.95,
+    });
+    expect(split.bottlenecks).toEqual(["B trails A on `endMoney`: A wins 9 of 10 decided seeds (median 100 → 120)."]);
+    expect(split.adjustments[0]).toContain("A wins on `endMoney` over 10 paired seeds");
+    // A mixed split long enough to be decided gets no seed-count advice.
+    expect(split.risks).toEqual(["`visibleChangesPerMinute` is inconclusive: B wins 6 of 10 decided seeds, and its win share interval 0.262–0.878 includes one half."]);
+    const tied = compareSeedDecisionHints({ rows: [row("droppedRate", "tie", { a: 0, b: 0, tie: 4 }, null)], warnings: [], seeds: 4, confidence: 0.95 });
+    expect(tied.adjustments[0]).toContain("Every seed ties");
+  });
+
+  it("counts the seeds a unanimous split needs", () => {
+    expect(minUnanimousSeeds(0.95)).toBe(6);
+    expect(minUnanimousSeeds(0.99)).toBe(8);
+    expect(minUnanimousSeeds(0.5)).toBe(3);
+    expect(() => minUnanimousSeeds(1)).toThrow(RangeError);
   });
 
   it("names the strongest experiment lever and judges it against the objective", () => {
