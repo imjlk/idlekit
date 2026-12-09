@@ -1,5 +1,24 @@
 # @idlekit/cli
 
+## 0.10.0 — 2026-12-09
+
+### Minor changes
+
+- [449ac422](https://github.com/imjlk/idlekit/commit/449ac42292ba99e5a9a1af4d7ebf2aca7cfa9fe4) Fix analysis and model correctness: Sobol first-order indices are centered, quantile intervals use exact binomial ranks, the expected stochastic factor follows the tick schedule, a grid search refuses a budget that would pin parameters, overflowing bulk quotes are dropped instead of aborting a Number-engine run, locked production-chain recipes stay out of the steady-state flow, build quotes boost only primary outputs, kept prestige levels no longer count toward the next gain, capped balances read at most their cap, `prestige-cycle` counts only an applicable pending reset, and the no-reset baseline reaches its horizon. `idk optimize`, `idk sensitivity`, and `idk reset-policy` accept `--engine`, and `idk optimize` evaluates its baseline when a tuned parameter uses its model default. — Thanks @imjlk!
+- [200fe5ec](https://github.com/imjlk/idlekit/commit/200fe5ec64aa66f675268842ca01a4a5ef596463) `idk telemetry drift` now applies a Holm family-wise correction over every checked cohort and day (`--alpha`, reported with each finding's adjusted alpha), and `--variant <id>` checks a treatment against its own scenario; core adds `detectBatchRetentionDrift`. Experiment enrollment rounds up to whole weeks, readout advice carries the adjusted `--alpha`, and `assignExperimentGroup` rejects empty or duplicate group ids.
+  
+  `telemetry patch` validates `--seed` as a uint32, lets `--strategy` replace an unregistered authored strategy, and records the plugin digest. Batch CSV keeps quoted values literal and rejects stray quotes, batch validation reports observation errors alongside field errors, `deepClonePreservingPrototype` keeps external Map keys, copies typed arrays and buffers, and offers a `DEEP_CLONE` hook (with `register` for cycles) for `#private` fields. Drift p-values use an exact binomial test, and session segments are labeled by the wall day they start. — Thanks @imjlk!
+
+### Patch changes
+
+- [f3489bc6](https://github.com/imjlk/idlekit/commit/f3489bc6d1cf89f55ddb4bd42fd83ba861f0f4b0) `idk ltv --format md` and `idk simulate --format md` now print readable reports instead of `[object Object]` cells or a bare JSON block, and `ltv --format csv` writes flat columns. LTV columns say "net of CPI". `idk validate` checks every file argument, `idk init scenario --name` says which file it wrote and prints next steps without a terminal, and `idk doctor` reports a missing shell completions block as a warning instead of failing. — Thanks @imjlk!
+- [d719f0e1](https://github.com/imjlk/idlekit/commit/d719f0e13f939af6a1c474b3876efc4b6bd6a159) Engine export and import now keep a scenario's results: a scenario without a strategy imports without one, the level table's income is priced once before prestige, unread sections such as `sim`, `constraints` and `design` survive the round trip, and an overflowing level table keeps its finite rows with a note. `idk validate` now rejects initial amounts such as `1K` that `simulate` cannot read. — Thanks @imjlk!
+- [a0779798](https://github.com/imjlk/idlekit/commit/a0779798308445b8201cc83996f3477e2438d5f9) Charts and reports read more carefully. Compare JSON now marks metrics measured under mismatched conditions as `undetermined`, as the Markdown report and chart do, and keeps the raw ranking in `detail.measuredBetter`; single-seed A/B hints ask for more seeds instead of recommending a side. Until-only runs keep a bounded chart trace, chart SVGs drop XML-invalid characters and non-finite times, `log10Delta` is null unless both sides are positive, zero net worth is no longer reported as an overflow, experiment tables show `n/a` for Pareto without objectives, preformatted Markdown follows the decimal display policy, and the tycoon preset's bank line now fits under the gold cap.
+  
+  Chart SVGs derive their title and description ids from the chart content, so two charts inlined in one page keep their own accessible names, and the compare progression panel draws the same series for both sides. `createChartData` rejects a missing body for its kind. `simulate` checks chart paths before writing `--state-out`, and experiment hints no longer recommend a lever from a probe that violates a constraint. — Thanks @imjlk!
+- [1afea52a](https://github.com/imjlk/idlekit/commit/1afea52aacb7ea038ebaff84b99fa749dfd141c7) Rebuild the packages with ttsc 0.39.2 and its lint, Evidence, Graph, and bundler plugins. Update the typia runtime dependency to 15.5.0. Generated contract metadata now records typia 15.5.0; the schema bodies are unchanged. — Thanks @imjlk!
+- Updated dependencies: @idlekit/core@0.10.0
+
 ## 0.9.2 — 2026-12-02
 
 ### Patch changes
