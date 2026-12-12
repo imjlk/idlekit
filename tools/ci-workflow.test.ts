@@ -39,7 +39,7 @@ const release = workflows["release.yml"].jobs;
 const SAMPO_CORE_BY_CLI: Record<string, string> = { "0.26.0": "0.22.0" };
 /** Pinned sampo-github-action commit -> the versions in its crates/sampo-github-action/Cargo.toml. */
 const SAMPO_ACTION_VERSIONS: Record<string, string> = {
-  "398deb5d896322a8aff40cbf2af6bd4fe17c243e": "action 0.23.1, core 0.22.0",
+  "06356d058ad524f7f2a2efd9d77ea99d92703d0f": "action 0.23.1, core 0.22.0",
 };
 const SAMPO_ACTION = /^bruits\/sampo\/crates\/sampo-github-action@[0-9a-f]{40}$/;
 const PINNED_BINSTALL = "./.github/actions/cargo-binstall";
