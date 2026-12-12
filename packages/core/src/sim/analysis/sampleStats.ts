@@ -93,6 +93,67 @@ export function quantileInterval(sorted: readonly number[], q: number, confidenc
   return { lower: sorted[lowRank - 1]!, upper: sorted[highRank - 1]! };
 }
 
+/** P(X >= from) for a binomial draw, using log probabilities away from one half. */
+function binomialUpperTail(n: number, from: number, p: number): number {
+  // The first bisection point is also the paired verdict's threshold. At p = 1/2, every sequence
+  // has probability 2^-n. Count them exactly while 2^n is finite to keep equality at the cutoff.
+  if (p === 0.5 && n <= 1023) {
+    let ways = 1n;
+    let total = ways;
+    for (let k = n; k > from; k -= 1) {
+      ways = (ways * BigInt(k)) / BigInt(n - k + 1);
+      total += ways;
+    }
+    return Number(total) / 2 ** n;
+  }
+
+  const logRatio = Math.log(p) - Math.log1p(-p);
+  let logPmf = n * Math.log1p(-p);
+  let probability = 0;
+  for (let k = 0; k <= n; k += 1) {
+    if (k >= from) probability += Math.exp(logPmf);
+    logPmf += Math.log(n - k) - Math.log(k + 1) + logRatio;
+  }
+  return probability;
+}
+
+/** The p in (0, 1) where an increasing function of p crosses `target`, by bisection to double precision. */
+function crossing(increasing: (p: number) => number, target: number): number {
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 200 && high - low > Number.EPSILON * high; i += 1) {
+    const mid = (low + high) / 2;
+    const probability = increasing(mid);
+    if (probability === target) return mid;
+    if (probability < target) low = mid;
+    else high = mid;
+  }
+  return (low + high) / 2;
+}
+
+/**
+ * Exact two-sided (Clopper-Pearson) interval for a binomial proportion with `successes` of `trials`.
+ *
+ * The lower bound is the p where P(X >= successes) is (1 - confidence) / 2, and the upper bound the p where
+ * P(X <= successes) is. Both tails are summed from the exact binomial terms, so each holds at most that share at
+ * any true p. No successes give a lower bound of 0 and no failures an upper bound of 1. Six of six successes give a
+ * 95% lower bound of 0.025^(1/6) ≈ 0.541, so a unanimous split needs at least six trials to exclude one half.
+ * Throws when trials is not a positive integer, successes is not an integer in [0, trials], or confidence is
+ * outside (0, 1).
+ */
+export function binomialProportionInterval(successes: number, trials: number, confidence = 0.95): ConfidenceInterval {
+  if (!Number.isInteger(trials) || trials < 1) throw new RangeError("trials must be a positive integer");
+  if (!Number.isInteger(successes) || successes < 0 || successes > trials) {
+    throw new RangeError("successes must be an integer in [0, trials]");
+  }
+  if (!(confidence > 0 && confidence < 1)) throw new RangeError("confidence must be in (0, 1)");
+  const tail = (1 - confidence) / 2;
+  const lowerBound = (count: number) =>
+    count === 0 ? 0 : crossing((p) => binomialUpperTail(trials, count, p), tail);
+  // Reflect the lower bound for failures. At high confidence 1 - tail can round to 1.
+  return { lower: lowerBound(successes), upper: 1 - lowerBound(trials - successes) };
+}
+
 /**
  * Mean, spread, quantiles, and their confidence intervals for a set of finite draws.
  * Throws on an empty set, a non-finite value, a quantile outside [0, 1], or a confidence outside (0, 1).

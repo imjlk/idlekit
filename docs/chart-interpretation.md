@@ -66,7 +66,9 @@ In JSON, `better` and the bundle winner counts follow the same rule as the Markd
 - **Recommended adjustment direction.** The direction to test and the size of the gap, such as "bring the first visible change forward by about 40%". For slow windows, when exponential windows cover at least 10% of the trace, the hint estimates the window at the run's median exponential slope; otherwise it names where growth leaves the exponential regime. When comparable KPIs favor different sides, compare hints list the metrics each side wins. If a warning prevents ranking a KPI, the hint calls for a repeat measurement under matching conditions. Strategy tradeoffs still lists the leaders on comparable KPIs. Experiment hints name the strongest lever per metric with the observed baseline-to-probe change and whether it helps each objective.
 - **Risk summary.** Reasons to distrust the numbers: active blocks cut by `maxSteps`, partial milestone coverage, offline time lost to caps or decay above 25%, non-finite end values, censored or failed Monte Carlo draws, simulate UX flags, default LTV assumptions, comparison warnings, and unavailable elasticity cells.
 
-Hints are heuristics, not causal diagnoses. Confirm a change with a matched rerun: the same seed, or `idk compare` of the baseline and the adjusted scenario, or `idk experiment` for a parameter.
+With `compare --seeds`, the table adds seed wins and B's win share with its 95% interval, and the hints name a side only for metrics whose interval excludes one half. An inconclusive metric gets a risk line with its split, plus the seed count a unanimous split needs when it has fewer. `--seeds` does not draw charts. A single-seed compare hint asks for `--seeds 6` or more instead of recommending a side.
+
+Hints are heuristics, not causal diagnoses. Confirm a change with a matched rerun: the same seed, or `idk compare` of the baseline and the adjusted scenario (with `--seeds` when the model draws random numbers), or `idk experiment` for a parameter.
 
 ## Chart data contract
 

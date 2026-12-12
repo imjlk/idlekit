@@ -1,3 +1,4 @@
+import { binomialProportionInterval } from "../sim/analysis/sampleStats";
 import type { ScenarioV1 } from "../scenario/types";
 
 export type CompareMetric =
@@ -148,4 +149,40 @@ export function compareScenarios(args: {
       source: useMeasured ? "measured" : "static",
     },
   };
+}
+
+/** One paired seed: A and B ran on the same seed, and the metric preferred a side or tied. */
+export type SeedOutcome = MeasuredDecision;
+
+export type SeedComparisonVerdict = Readonly<{
+  better: "a" | "b" | "tie" | "inconclusive";
+  wins: Readonly<{ a: number; b: number; tie: number }>;
+  confidence: number;
+  /** B's share of the seeds that preferred a side, with its exact interval. Null when every seed tied. */
+  bWinShare: Readonly<{ estimate: number; lower: number; upper: number }> | null;
+}>;
+
+/**
+ * Verdict over paired seeds.
+ *
+ * Each seed runs A and B on the same seed, so seeds are independent paired trials and ties carry no direction.
+ * B's share of the decided seeds gets an exact (Clopper-Pearson) interval. A side is better when that interval lies
+ * entirely on its side of one half, every seed tied is a tie, and anything else is inconclusive. The verdict is a
+ * statement about which side wins more seeds, not about the size of the difference.
+ */
+export function seedComparisonVerdict(outcomes: readonly SeedOutcome[], confidence = 0.95): SeedComparisonVerdict {
+  if (outcomes.length === 0) throw new RangeError("seedComparisonVerdict needs at least one seed");
+  const wins = { a: 0, b: 0, tie: 0 };
+  for (const outcome of outcomes) {
+    if (outcome !== "a" && outcome !== "b" && outcome !== "tie") throw new RangeError(`unknown seed outcome: ${String(outcome)}`);
+    wins[outcome] += 1;
+  }
+  const decided = wins.a + wins.b;
+  if (decided === 0) {
+    if (!(confidence > 0 && confidence < 1)) throw new RangeError("confidence must be in (0, 1)");
+    return { better: "tie", wins, confidence, bWinShare: null };
+  }
+  const interval = binomialProportionInterval(wins.b, decided, confidence);
+  const better = interval.lower > 0.5 ? "b" : interval.upper < 0.5 ? "a" : "inconclusive";
+  return { better, wins, confidence, bWinShare: { estimate: wins.b / decided, ...interval } };
 }

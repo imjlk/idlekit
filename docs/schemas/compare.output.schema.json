@@ -7,9 +7,10 @@
       "required": ["metric", "better", "detail", "measured", "_meta"],
       "properties": {
         "metric": { "type": "string" },
-        "better": { "type": "string" },
+        "better": { "type": "string", "description": "a, b, tie, or undetermined. With --seeds, also inconclusive: neither side wins enough seeds at 95% confidence." },
         "detail": { "type": "object" },
         "measured": { "type": "object" },
+        "seeds": { "$ref": "#/$defs/seeds" },
         "insights": {
           "type": "object",
           "required": ["summary", "improved", "regressed", "drivers"],
@@ -58,7 +59,8 @@
                 "a": { "type": "number" },
                 "b": { "type": "number" },
                 "tie": { "type": "number" },
-                "undetermined": { "type": "number", "description": "Metrics named in _meta.comparisonWarnings. Present only when nonzero." }
+                "undetermined": { "type": "number", "description": "Metrics named in _meta.comparisonWarnings. Present only when nonzero." },
+                "inconclusive": { "type": "number", "description": "Metrics whose --seeds verdict is inconclusive. Present only when nonzero." }
               }
             }
           }
@@ -70,9 +72,10 @@
             "required": ["metric", "better", "detail", "measured"],
             "properties": {
               "metric": { "type": "string" },
-              "better": { "type": "string" },
+              "better": { "type": "string", "description": "a, b, tie, or undetermined. With --seeds, also inconclusive: neither side wins enough seeds at 95% confidence." },
               "detail": { "type": "object" },
               "measured": { "type": "object" },
+              "seeds": { "$ref": "#/$defs/seeds" },
               "insights": { "type": "object" }
             }
           }
@@ -82,6 +85,63 @@
     }
   ],
   "$defs": {
+    "seeds": {
+      "type": "object",
+      "description": "Present with --seeds. Trial i ran A and B on logicalDrawSeed(baseSeed, i); measured holds each side's lower-median trial value.",
+      "required": ["count", "baseSeed", "confidence", "method", "wins", "bWinShare", "range", "trials"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 2 },
+        "baseSeed": { "type": "number" },
+        "confidence": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
+        "method": { "const": "paired-seeds-exact-binomial" },
+        "wins": {
+          "type": "object",
+          "required": ["a", "b", "tie"],
+          "properties": {
+            "a": { "type": "integer", "minimum": 0 },
+            "b": { "type": "integer", "minimum": 0 },
+            "tie": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "bWinShare": {
+          "description": "B's share of the decided seeds with its exact (Clopper-Pearson) interval. Null when every seed tied.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["estimate", "lower", "upper"],
+              "properties": {
+                "estimate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "lower": { "type": "number", "minimum": 0, "maximum": 1 },
+                "upper": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            }
+          ]
+        },
+        "range": {
+          "type": "object",
+          "required": ["a", "b"],
+          "properties": {
+            "a": { "type": "object", "required": ["min", "max"], "properties": { "min": {}, "max": {} } },
+            "b": { "type": "object", "required": ["min", "max"], "properties": { "min": {}, "max": {} } }
+          }
+        },
+        "trials": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["seed", "a", "b", "better"],
+            "properties": {
+              "seed": { "type": "number" },
+              "a": {},
+              "b": {},
+              "better": { "enum": ["a", "b", "tie", "undetermined"] }
+            }
+          }
+        }
+      }
+    },
     "meta": {
       "type": "object",
       "required": ["command", "contractVersion", "schemaRef", "cliVersion", "gitSha", "scenarioHash", "pluginDigest"],
@@ -95,7 +155,12 @@
             "properties": {
               "code": { "type": "string" },
               "metrics": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
-              "message": { "type": "string" }
+              "message": { "type": "string" },
+              "seeds": {
+                "type": "array",
+                "items": { "type": "number" },
+                "description": "With --seeds: the trial seeds that raised this warning. The message is from the first one."
+              }
             }
           }
         },
