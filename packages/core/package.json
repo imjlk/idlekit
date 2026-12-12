@@ -54,7 +54,7 @@
   },
   "dependencies": {
     "@idlekit/money": "workspace:*",
-    "typia": "15.5.0",
+    "typia": "15.6.0",
     "zod": "^4.6.7"
   }
 }

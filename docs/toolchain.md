@@ -8,11 +8,11 @@ Korean version: [toolchain_ko.md](./toolchain_ko.md)
 
 | Package | Pin | Why this one |
 |---|---|---|
-| `ttsc`, `@ttsc/lint`, `@ttsc/evidence`, `@ttsc/graph`, `@ttsc/unplugin` | `0.39.2` | One release line compatible with Graph and unplugin peers. |
+| `ttsc`, `@ttsc/lint`, `@ttsc/evidence`, `@ttsc/graph`, `@ttsc/unplugin` | `0.40.1` | One release line compatible with Graph and unplugin peers. |
 | `typescript` | `7.0.2` | npm `typescript` package used by tooling and reported by `ttsc version`. Installing it does not turn `ttsc` back into TypeScript 5 `tsc`. |
-| `typia` | `15.5.0` | Inside `@ttsc/graph@0.39.2`'s `typia@^15.1.0` range. typia `15.5` peers on `ttsc@>=0.38.0`. Also the core runtime dependency. |
+| `typia` | `15.6.0` | Inside `@ttsc/graph@0.40.1`'s `typia@^15.6.0` range. typia `15.6` peers on `ttsc@>=0.40.0`. Also the core runtime dependency. |
 | Bun | `1.4.5` | Root `packageManager`. CI workflows use the same pin. Development pin only: the published packages still declare `engines.bun` `>=1.4.2`. `1.4.4` and later drop the `directory mismatch` stderr noise described below. |
-| Node launcher | `>=22.15.0` | `ttsc@0.39.2` `engines.node`. CI smoke uses `26.11.1`. |
+| Node launcher | `>=22.15.0` | `ttsc@0.40.1` `engines.node`. CI smoke uses `26.11.1`. |
 | Publish Node | `26.11.1` | Release workflow. Same Node as CI, because `publish:gate` and package prepack run ttsc. |
 
 `fixtures/toolchain/baseline.json` is the read-only `265c6ed` snapshot (`typescript` `^5.8.3`, typia `^9.7.2`, CI Bun `1.3.9`, no ttsc). `fixtures/toolchain/pins.json` is the pin this change checks. A failed `ttsc` install is not retried with `tsc` or `tsx`.
@@ -50,6 +50,8 @@ Evidence and the inventory catch drift by an author who is not trying to fool th
 
 They are not a sandbox for test code written to deceive the gate. A test runs with the developer's rights. It can evaluate code through `node:vm` or `Reflect`, start a detached process, or rewrite its own reporter output. Code review of the test source covers that case. The source lock stays as a best-effort guard, not a security boundary. A finding that needs adversarial test code is out of scope for `evidence:check`.
 
+
+2026-12-13 — The compiler and its lint, Evidence, Graph and bundler plugins use `0.40.1`. Graph requires `typia@^15.6.0`, so the CLI tools and core runtime now share `typia@15.6.0`. The Bun and TypeScript pins stay at `1.4.5` and `7.0.2`.
 
 2026-12-06 update: the development Bun pin moves from `1.4.4` to `1.4.5`, a security release. ttsc and its plugins move from `0.34.3` to `0.39.2`, and typia and the transitive `@typia/*` packages move from `15.2.2` to `15.5.0`; typia `15.5` peers on `ttsc@>=0.38.0`. TypeScript stays `7.0.2`. The bundled Go is `go1.27.4` on darwin/arm64. Bun `1.4.5` still has no `node:module.registerHooks`, so `tools/ttsx-under-node` stays. `engines.bun` stays `>=1.4.2`. Regenerated contracts change only the recorded typia version and source hashes. The schema bodies are byte-identical. `examples/bench/perf-baseline.json` gains a Linux x64 Bun `1.4.5` entry taken from the CI run of this change.
 
