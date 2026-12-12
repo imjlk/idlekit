@@ -52,6 +52,16 @@ describe("binomialProportionInterval", () => {
     expect(binomialProportionInterval(0, 6).upper).toBeLessThan(0.5);
   });
 
+  it("keeps the two bounds symmetric when the confidence is just below one", () => {
+    const confidence = 1 - Number.EPSILON / 2;
+    const balanced = binomialProportionInterval(500, 1000, confidence);
+    expect(balanced.upper).toBeCloseTo(0.629337777151645, 11);
+    expect(balanced.upper).toBeCloseTo(1 - balanced.lower, 12);
+    const rare = binomialProportionInterval(1, 1000, confidence);
+    const common = binomialProportionInterval(999, 1000, confidence);
+    expect(rare.upper).toBeCloseTo(1 - common.lower, 12);
+  });
+
   it("refuses counts and confidences it cannot bound", () => {
     expect(() => binomialProportionInterval(0, 0)).toThrow(RangeError);
     expect(() => binomialProportionInterval(3, 2)).toThrow(RangeError);

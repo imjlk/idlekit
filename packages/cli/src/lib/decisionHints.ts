@@ -1,4 +1,5 @@
 import type { CompareKpiRow, GrowthReport, UXFlag } from "@idlekit/core";
+import { formatWinShare, MAX_COMPARE_SEEDS } from "./compareSeeds";
 
 /**
  * Decision hints: short, data-grounded reading aids appended to Markdown reports.
@@ -354,7 +355,10 @@ export function compareSeedDecisionHints(args: Readonly<{
     } else if (aWins.length) {
       adjustments.push(`A wins on ${listMetrics(aWins)} ${scope}. Keep A unless another KPI matters more for the design intent.`);
     } else if (open.length) {
-      adjustments.push(`No selected KPI separates A and B ${scope}. Add seeds with \`--seeds\`, or narrow the change with \`idk experiment\`.`);
+      const next = args.seeds < MAX_COMPARE_SEEDS
+        ? "Add seeds with `--seeds`, or narrow the change with `idk experiment`."
+        : `At the ${MAX_COMPARE_SEEDS}-seed limit, use \`idk experiment\` to isolate one change.`;
+      adjustments.push(`No selected KPI separates A and B ${scope}. ${next}`);
     } else {
       adjustments.push("Every seed ties on the selected KPIs. Use another intent-relevant measurement to distinguish the scenarios.");
     }
@@ -363,7 +367,7 @@ export function compareSeedDecisionHints(args: Readonly<{
   for (const row of args.rows) {
     if (row.better === "undetermined") risks.push(`\`${row.metric}\` could not be ranked.`);
     if (row.better !== "inconclusive" || !row.bWinShare) continue;
-    risks.push(`\`${row.metric}\` is inconclusive: B wins ${row.wins.b} of ${decided(row)} decided seeds, and its win share interval ${fmt(row.bWinShare.lower)}–${fmt(row.bWinShare.upper)} includes one half.`);
+    risks.push(`\`${row.metric}\` is inconclusive: B wins ${row.wins.b} of ${decided(row)} decided seeds, and its win share interval ${formatWinShare(row.bWinShare.lower)}–${formatWinShare(row.bWinShare.upper)} includes one half.`);
     if ((row.wins.a === 0 || row.wins.b === 0) && decided(row) < needed) {
       risks.push(`A unanimous split needs at least ${needed} decided seeds to clear ${level} confidence; \`${row.metric}\` has ${decided(row)}.`);
     }

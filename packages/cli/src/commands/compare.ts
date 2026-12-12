@@ -23,7 +23,7 @@ import {
   MAX_COMPARE_SEEDS,
   mergeSeedWarnings,
   type SeedWarning,
-} from "./_shared/compareSeeds";
+} from "../lib/compareSeeds";
 import { loadRegistriesFromFlags, pluginOptions } from "./_shared/plugin";
 import {
   collectExperienceSnapshot,
@@ -253,7 +253,11 @@ function measureScenario<N>(args: {
         until: runInput.run.until,
       })
     : undefined;
-  const run = runScenario(charting ? { ...runInput, run: chartedRun(runInput.run, charting) } : runInput);
+  // Only a chart consumes the trace. A comparison can run thousands of economies.
+  const run = runScenario({
+    ...runInput,
+    run: charting ? chartedRun(runInput.run, charting) : { ...runInput.run, trace: undefined },
+  });
   const endWorth = runInput.model.netWorth?.(runInput.ctx, run.end) ?? run.end.wallet.money;
   const valued = runInput.model.netWorth;
   const progression: ProgressionChartData | undefined = charting && args.chartMaxPoints !== undefined
@@ -302,7 +306,7 @@ function measureScenario<N>(args: {
   }
 
   return {
-    run,
+    elapsedSec: runElapsedSec(run),
     progression,
     endMoney: run.end.wallet.money.amount,
     endNetWorth: endWorth.amount,
@@ -906,8 +910,8 @@ export default defineCommand({
       }
       const economyMetrics = selectedMetrics.filter((metric) => ["endMoney", "endNetWorth", "droppedRate"].includes(metric));
       if (economyMetrics.length) {
-        const aElapsed = runElapsedSec(ma.run);
-        const bElapsed = runElapsedSec(mb.run);
+        const aElapsed = ma.elapsedSec;
+        const bElapsed = mb.elapsedSec;
         if (differentTimes(aElapsed, bElapsed)) {
           warn("economy-duration", economyMetrics, `Economy runs cover different elapsed durations (A: ${aElapsed}s, B: ${bElapsed}s). Set a common --duration and check whether either run stopped early.`);
         }
@@ -972,7 +976,9 @@ export default defineCommand({
           maxDuration: flags["max-duration"],
           withheld: flagged,
         }));
-      return { ma, mb, designPairs, warnings, flagged, rankedSamples, results };
+      // The per-draw sessions have already supplied the warnings and sample counts.
+      const designValues = designPairs.map((pair) => pair && { a: pair.a.value, b: pair.b.value });
+      return { ma, mb, designValues, warnings, rankedSamples, results };
     }
 
     type Trial = ReturnType<typeof measureTrial> & Readonly<{ seed: number }>;
@@ -991,7 +997,7 @@ export default defineCommand({
           return (left: number, right: number) => eta(left) - eta(right);
         }
         default: {
-          const design = (at: number) => trials[at]!.designPairs[index]?.[side].value ?? 0;
+          const design = (at: number) => trials[at]!.designValues[index]?.[side] ?? 0;
           return (left: number, right: number) => design(left) - design(right);
         }
       }

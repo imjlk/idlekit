@@ -1,4 +1,5 @@
 import { buildCompareKpiRows, type CompareKpiRow } from "@idlekit/core";
+import { COMPARE_SEED_CONFIDENCE, formatWinShare } from "../lib/compareSeeds";
 import {
   compareDecisionHints,
   compareSeedDecisionHints,
@@ -79,10 +80,6 @@ export function renderScenarioSettings(a: Record<string, unknown>, b: Record<str
   return lines;
 }
 
-function ratio(value: number): string {
-  return Number.isFinite(value) ? String(Number(value.toPrecision(3))) : "n/a";
-}
-
 /** Seed rows of `--seeds` results, in result order. KPI rows map an inconclusive verdict to undetermined. */
 function compareSeedRows(results: readonly Record<string, unknown>[]): CompareSeedRow[] {
   const kpis = buildCompareKpiRows(results);
@@ -148,7 +145,7 @@ export function renderCompareMarkdown(args: {
     const better = verdict === "a" || verdict === "b" ? verdict.toUpperCase() : verdict;
     if (seedRow) {
       const shareCell = seedRow.bWinShare
-        ? `${ratio(seedRow.bWinShare.estimate)} (${ratio(seedRow.bWinShare.lower)}–${ratio(seedRow.bWinShare.upper)})`
+        ? `${formatWinShare(seedRow.bWinShare.estimate)} (${formatWinShare(seedRow.bWinShare.lower)}–${formatWinShare(seedRow.bWinShare.upper)})`
         : "n/a (every seed tied)";
       lines.push(`| ${cell(row.metric)} | ${value(row.a)} | ${value(row.b)} | ${row.preference} | ${seedRow.wins.a} / ${seedRow.wins.b} / ${seedRow.wins.tie} | ${shareCell} | ${cell(better)} |`);
     } else {
@@ -195,7 +192,7 @@ export function renderCompareMarkdown(args: {
   lines.push("", "## Choosing between scenarios", "");
   const verdicts = rows.map((row, index) => seedRows[index]?.better ?? row.better);
   const inconclusive = seedRows.filter((row) => row.better === "inconclusive").map((row) => row.metric);
-  const inconclusiveLine = `- Over ${args.seeds?.count} seeds, neither side wins enough seeds on ${inconclusive.map(plain).join(", ")} to clear 95% confidence. Add seeds or treat the difference as too small to rank.`;
+  const inconclusiveLine = `- Over ${args.seeds?.count} seeds, neither side wins enough seeds on ${inconclusive.map(plain).join(", ")} to clear 95% confidence.`;
   if (flagged.size) {
     lines.push(`- Check the run conditions for ${[...flagged].map(plain).join(", ")} before choosing between A and B.`);
   } else if (preferences.a.length && preferences.b.length) {
@@ -217,7 +214,7 @@ export function renderCompareMarkdown(args: {
     "",
     ...renderDecisionHints(
       args.seeds
-        ? compareSeedDecisionHints({ rows: seedRows, warnings, seeds: args.seeds.count, confidence: 0.95 })
+        ? compareSeedDecisionHints({ rows: seedRows, warnings, seeds: args.seeds.count, confidence: COMPARE_SEED_CONFIDENCE })
         : compareDecisionHints({ rows, warnings, samples: args.samples }),
       { verify: flagged.size
         ? "Use the measurements in Comparison notes to check the next run."

@@ -93,16 +93,16 @@ export function quantileInterval(sorted: readonly number[], q: number, confidenc
   return { lower: sorted[lowRank - 1]!, upper: sorted[highRank - 1]! };
 }
 
-/** Binomial probabilities P(X = 0..n) at success probability p in (0, 1), from the pmf ratio in log space. */
-function binomialPmf(n: number, p: number): number[] {
+/** P(X >= from) for a binomial draw, using the PMF ratio in log space. */
+function binomialUpperTail(n: number, from: number, p: number): number {
   const logRatio = Math.log(p) - Math.log1p(-p);
   let logPmf = n * Math.log1p(-p);
-  const pmf: number[] = [];
+  let probability = 0;
   for (let k = 0; k <= n; k += 1) {
-    pmf.push(Math.exp(logPmf));
+    if (k >= from) probability += Math.exp(logPmf);
     logPmf += Math.log(n - k) - Math.log(k + 1) + logRatio;
   }
-  return pmf;
+  return probability;
 }
 
 /** The p in (0, 1) where an increasing function of p crosses `target`, by bisection to double precision. */
@@ -134,15 +134,10 @@ export function binomialProportionInterval(successes: number, trials: number, co
   }
   if (!(confidence > 0 && confidence < 1)) throw new RangeError("confidence must be in (0, 1)");
   const tail = (1 - confidence) / 2;
-  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
-  const lower = successes === 0
-    ? 0
-    : crossing((p) => sum(binomialPmf(trials, p).slice(successes)), tail);
-  // P(X <= successes) falls as p grows, so its complement P(X > successes) rises through 1 - tail.
-  const upper = successes === trials
-    ? 1
-    : crossing((p) => sum(binomialPmf(trials, p).slice(successes + 1)), 1 - tail);
-  return { lower, upper };
+  const lowerBound = (count: number) =>
+    count === 0 ? 0 : crossing((p) => binomialUpperTail(trials, count, p), tail);
+  // Reflect the lower bound for failures. At high confidence 1 - tail can round to 1.
+  return { lower: lowerBound(successes), upper: 1 - lowerBound(trials - successes) };
 }
 
 /**

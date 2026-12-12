@@ -89,6 +89,53 @@ describe("compare --seeds", () => {
     expect(four.seeds.trials.slice(0, 3)).toEqual(three.seeds.trials);
   }, 180_000);
 
+  it("skips repeated logical seeds and keeps the trial prefix and warning coverage", async () => {
+    // For base 537 the draws at indexes 239 and 816 both yield 3933471737.
+    const input = JSON.parse(await readText("../../examples/simple-linear.json"));
+    input.clock.durationSec = 1;
+    const a = resolve(dir, "one-second.json");
+    const b = resolve(dir, "two-seconds.json");
+    await writeText(a, JSON.stringify(input));
+    input.clock.durationSec = 2;
+    await writeText(b, JSON.stringify(input));
+    const run = (count: number) => seeded(a, b, ["--seed", "537", "--seeds", String(count)]);
+    const result = run(817);
+    const seeds = result.seeds.trials.map((trial) => trial.seed);
+    expect(new Set(seeds).size).toBe(817);
+    expect(seeds[816]).toBe(logicalDrawSeed(537, 817));
+    expect(result._meta.comparisonWarnings[0].seeds).toEqual(seeds);
+    expect(run(820).seeds.trials.slice(0, 817)).toEqual(result.seeds.trials);
+  }, 180_000);
+
+  it("keeps borderline win intervals readable and respects the seed limit in advice", async () => {
+    const plugin = resolve(dir, "parity.mjs");
+    await writeText(plugin, `export const models = [{
+      id: "plugin.parity", version: 1,
+      create: () => ({
+        id: "plugin.parity", version: 1,
+        income: (ctx) => ({ unit: ctx.unit, amount: ctx.E.from(ctx.seed % 2 === 0 ? 2 : 0) }),
+        actions: () => [],
+      }),
+    }];`);
+    const a = "../../examples/simple-linear.json";
+    const input = JSON.parse(await readText(a));
+    input.model = { id: "plugin.parity", version: 1 };
+    const b = resolve(dir, "parity.json");
+    await writeText(b, JSON.stringify(input));
+    const report = (first: string, second: string, count: number) => runCli([
+      "review", "compare", first, second, "--duration", "1", "--seed", "113", "--seeds", String(count),
+      "--plugin", plugin, "--allow-plugin", "true",
+    ]).stdout;
+    const close = report(a, b, 67);
+    expect(close).toContain("| 25 / 42 / 0 | 0.627 (0.5001–0.742) | B |");
+    expect(close).toContain("B win share 0.5001–0.742");
+    expect(report(b, a, 67)).toContain("| 42 / 25 / 0 | 0.373 (0.258–0.4999) | A |");
+    const limit = report(a, b, 1000);
+    expect(limit).toContain("| inconclusive |");
+    expect(limit).not.toContain("Add seeds");
+    expect(limit).toContain("1000-seed limit");
+  }, 180_000);
+
   it("ties identical scenarios and leaves a short unanimous split inconclusive", () => {
     const same = seeded(basePath, basePath, ["--seeds", "3", "--seed", "7"]);
     expect(same.better).toBe("tie");

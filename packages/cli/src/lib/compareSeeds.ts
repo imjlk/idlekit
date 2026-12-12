@@ -1,5 +1,5 @@
 import { logicalDrawSeed, seedComparisonVerdict, type SeedOutcome } from "@idlekit/core";
-import type { CompareWarning } from "../../lib/decisionHints";
+import type { CompareWarning } from "./decisionHints";
 
 /** `compare --seeds` limits and the fixed confidence of its verdict. */
 export const MAX_COMPARE_SEEDS = 1000;
@@ -17,11 +17,18 @@ const DRIVER_KEYS = new Set([
 ]);
 
 /**
- * Trial seeds of a `--seeds` run: logical draw seeds of the base seed. Trial `i` depends only on the base seed and
- * `i`, so a larger count keeps the earlier trials, and each trial reproduces with `--seed <its seed>`.
+ * Take the first `count` distinct logical draw seeds in order. Skipping a repeated 32-bit seed keeps the
+ * sample size honest and preserves the prefix when the requested count grows.
  */
 export function compareTrialSeeds(baseSeed: number, count: number): number[] {
-  return Array.from({ length: count }, (_, index) => logicalDrawSeed(baseSeed, index));
+  if (!Number.isInteger(count) || count < 2 || count > MAX_COMPARE_SEEDS) {
+    throw new RangeError(`compare needs 2 to ${MAX_COMPARE_SEEDS} paired seeds`);
+  }
+  const seeds = new Set<number>();
+  for (let index = 0; seeds.size < count; index++) {
+    seeds.add(logicalDrawSeed(baseSeed, index));
+  }
+  return [...seeds];
 }
 
 export type SeedWarning = CompareWarning & Readonly<{ seeds: readonly number[] }>;
@@ -65,8 +72,14 @@ function trialOutcome(result: Readonly<Record<string, unknown>>): SeedOutcome {
   throw new RangeError(`compare trial for ${String(result.metric)} has no measured decision`);
 }
 
-function share(value: number): string {
-  return String(Number(value.toPrecision(3)));
+/** Keep enough digits to distinguish bounds near the decision threshold and near unanimity. */
+export function formatWinShare(value: number): string {
+  if (!Number.isFinite(value)) return "n/a";
+  for (let digits = 3; digits <= 17; digits++) {
+    const rounded = Number(value.toPrecision(digits));
+    if (rounded === value || (rounded !== 0.5 && rounded !== 1)) return String(rounded);
+  }
+  return String(value);
 }
 
 /**
@@ -101,7 +114,7 @@ export function aggregateSeedMetric(args: Readonly<{
   const decided = verdict.wins.a + verdict.wins.b;
   const better = args.withheld ? "undetermined" : verdict.better;
   const winner = better === "a" || better === "b" ? better : undefined;
-  const interval = verdict.bWinShare ? ` (B win share ${share(verdict.bWinShare.lower)}–${share(verdict.bWinShare.upper)} at 95%)` : "";
+  const interval = verdict.bWinShare ? ` (B win share ${formatWinShare(verdict.bWinShare.lower)}–${formatWinShare(verdict.bWinShare.upper)} at 95%)` : "";
   const label = args.withheld
     ? "undetermined (measured under mismatched conditions; see `_meta.comparisonWarnings`)"
     : verdict.better === "a" || verdict.better === "b" ? verdict.better.toUpperCase() : verdict.better === "tie" ? "none" : "inconclusive";
