@@ -13,7 +13,7 @@ import { searchParameters } from "./analysis/parameterSearch";
 import { analyzePrestigeCycle } from "./analysis/prestigeCycle";
 import { noResetBaselineNetWorth, summarizeResetPolicy, analyzeResetLayers } from "./analysis/resetInsights";
 import { analyzeResetPolicies } from "./analysis/resetOptimization";
-import { summarizeSamples, normalQuantile } from "./analysis/sampleStats";
+import { summarizeSamples, normalQuantile, quantileInterval } from "./analysis/sampleStats";
 import { runScenario } from "./simulator";
 import {
   countStochasticOutcomes,
@@ -320,6 +320,41 @@ describe("analysis correctness follow-ups", () => {
       expect(binomialMass(n, q, upper, n)).toBeLessThanOrEqual(0.025);
       expect(binomialMass(n, q, upper - 1, n)).toBeGreaterThan(0.025);
     }
+  });
+
+  it("keeps a quantile endpoint when its binomial tail equals the cutoff", () => {
+    // With three draws, both tails of the full median interval are exactly 1/8.
+    const median = (confidence: number) => summarizeSamples([1, 2, 3], { confidence, quantiles: [0.5] }).quantiles[0]!.interval;
+    expect(median(0.75)).toEqual({ lower: 1, upper: 3 });
+    expect(median(0.75 + Number.EPSILON)).toBeNull();
+    expect(quantileInterval([1, 2, 3, 4, 5], 0.5, 0.625)).toEqual({ lower: 2, upper: 4 });
+  });
+
+  it("keeps both order-statistic tails accurate at high confidence", () => {
+    const values = Array.from({ length: 1000 }, (_, i) => i + 1);
+    // Reference ranks from exact integer sums of binomial coefficients for q = 1/10, 1/2, 9/10.
+    const summary = summarizeSamples(values, { confidence: 0.99999999999999 });
+    expect(summary.quantiles.map((row) => row.interval)).toEqual([
+      { lower: 35, upper: 182 },
+      { lower: 378, upper: 623 },
+      { lower: 819, upper: 966 },
+    ]);
+  });
+
+  it("supports the greatest representable confidence below one", () => {
+    const values = Array.from({ length: 1000 }, (_, i) => i + 1);
+    const summary = summarizeSamples(values, { confidence: 1 - Number.EPSILON / 2, quantiles: [0.5] });
+    expect(summary.meanInterval!.lower).toBeCloseTo(500.5 - 75.73639342, 5);
+    expect(summary.meanInterval!.upper).toBeCloseTo(500.5 + 75.73639342, 5);
+    expect(summary.quantiles[0]!.interval).toEqual({ lower: 370, upper: 631 });
+  });
+
+  it("finds both ranks when the initial probabilities underflow", () => {
+    const values = Array.from({ length: 5000 }, (_, i) => i + 1);
+    const summary = summarizeSamples(values, { quantiles: [0.5] });
+    expect(summary.quantiles[0]!.interval).toEqual({ lower: 2431, upper: 2570 });
+    expect(quantileInterval(values, 0.5, 1)).toBeNull();
+    expect(quantileInterval(values, 0.5, Number.NaN)).toBeNull();
   });
 
   it("matches the expected stochastic factor to the simulated long-run mean", () => {
