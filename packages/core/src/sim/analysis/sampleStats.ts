@@ -65,6 +65,28 @@ function floorQuantile(sorted: readonly number[], q: number): number {
   return sorted[Math.floor(q * (sorted.length - 1))]!;
 }
 
+/** Largest rank r with P(B < r) <= tail, for B ~ Binomial(n, p) and complement = 1 - p. */
+function lowerBinomialRank(n: number, p: number, complement: number, tail: number): number {
+  // Use the probability ratio directly so exact cutoffs (e.g. 1/8) survive. If the first
+  // term is subnormal or zero, advance in log space until the cumulative mass crosses the cutoff.
+  let pmf = complement ** n;
+  const useLogs = pmf < 2 ** -1022;
+  let logPmf = n * Math.log(complement);
+  const logRatio = Math.log(p) - Math.log(complement);
+  let mass = 0;
+  for (let k = 0; k < n; k += 1) {
+    mass += pmf;
+    if (mass > tail) return k;
+    if (useLogs) {
+      logPmf += Math.log(n - k) - Math.log(k + 1) + logRatio;
+      pmf = Math.exp(logPmf);
+    } else {
+      pmf = ((pmf * (n - k)) / (k + 1)) * (p / complement);
+    }
+  }
+  return n;
+}
+
 /**
  * Order-statistic interval for quantile q. Ranks are 1-based; null when a rank falls outside 1..n.
  *
@@ -74,21 +96,11 @@ function floorQuantile(sorted: readonly number[], q: number): number {
  */
 export function quantileInterval(sorted: readonly number[], q: number, confidence: number): ConfidenceInterval | null {
   const n = sorted.length;
-  if (n < 2 || !(q > 0 && q < 1)) return null;
+  if (n < 2 || !(q > 0 && q < 1) || !(confidence > 0 && confidence < 1)) return null;
   const tail = (1 - confidence) / 2;
-  const logRatio = Math.log(q) - Math.log1p(-q);
-  let logPmf = n * Math.log1p(-q);
-  // below = P(B <= k - 1) before step k.
-  let below = 0;
-  let lowRank = 0;
-  let highRank = n + 1;
-  for (let k = 0; k <= n; k += 1) {
-    if (below <= tail) lowRank = k;
-    // 1 - below is P(B >= k); the first k whose upper tail is within alpha / 2 is u.
-    if (highRank > n && 1 - below <= tail) highRank = k;
-    below += Math.exp(logPmf);
-    logPmf += Math.log(n - k) - Math.log(k + 1) + logRatio;
-  }
+  const lowRank = lowerBinomialRank(n, q, 1 - q, tail);
+  // P(B >= u) = P(n - B < n + 1 - u). Sum failures directly to keep small upper tails.
+  const highRank = n + 1 - lowerBinomialRank(n, 1 - q, q, tail);
   if (lowRank < 1 || highRank > n) return null;
   return { lower: sorted[lowRank - 1]!, upper: sorted[highRank - 1]! };
 }
@@ -118,7 +130,8 @@ export function summarizeSamples(
   let squares = 0;
   for (const value of sorted) squares += ((value - mean) / scale) ** 2;
   const sd = n > 1 ? Math.sqrt(squares / (n - 1)) * scale : 0;
-  const z = normalQuantile(0.5 + confidence / 2);
+  // The upper probability can round to 1 even when confidence is strictly below 1.
+  const z = -normalQuantile((1 - confidence) / 2);
   const half = n > 1 ? (z * sd) / Math.sqrt(n) : null;
   return {
     n,
