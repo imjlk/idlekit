@@ -93,8 +93,20 @@ export function quantileInterval(sorted: readonly number[], q: number, confidenc
   return { lower: sorted[lowRank - 1]!, upper: sorted[highRank - 1]! };
 }
 
-/** P(X >= from) for a binomial draw, using the PMF ratio in log space. */
+/** P(X >= from) for a binomial draw, using log probabilities away from one half. */
 function binomialUpperTail(n: number, from: number, p: number): number {
+  // The first bisection point is also the paired verdict's threshold. At p = 1/2, every sequence
+  // has probability 2^-n. Count them exactly while 2^n is finite to keep equality at the cutoff.
+  if (p === 0.5 && n <= 1023) {
+    let ways = 1n;
+    let total = ways;
+    for (let k = n; k > from; k -= 1) {
+      ways = (ways * BigInt(k)) / BigInt(n - k + 1);
+      total += ways;
+    }
+    return Number(total) / 2 ** n;
+  }
+
   const logRatio = Math.log(p) - Math.log1p(-p);
   let logPmf = n * Math.log1p(-p);
   let probability = 0;
@@ -111,7 +123,9 @@ function crossing(increasing: (p: number) => number, target: number): number {
   let high = 1;
   for (let i = 0; i < 200 && high - low > Number.EPSILON * high; i += 1) {
     const mid = (low + high) / 2;
-    if (increasing(mid) < target) low = mid;
+    const probability = increasing(mid);
+    if (probability === target) return mid;
+    if (probability < target) low = mid;
     else high = mid;
   }
   return (low + high) / 2;

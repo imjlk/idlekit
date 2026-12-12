@@ -187,6 +187,21 @@ describe("seedComparisonVerdict", () => {
     expect(seedComparisonVerdict([...repeat("a", 7), ...repeat("b", 3)]).better).toBe("inconclusive");
   });
 
+  it("withholds a verdict when a confidence bound equals one half", () => {
+    // Of the 2^36 equally likely sequences, exactly 8,348,899,448 have at least 22 wins.
+    const confidence = 1 - (2 * 8_348_899_448) / 2 ** 36;
+    const a = [...repeat("a", 22), ...repeat("b", 14)];
+    const b = [...repeat("b", 22), ...repeat("a", 14)];
+    const aResult = seedComparisonVerdict(a, confidence);
+    const bResult = seedComparisonVerdict(b, confidence);
+    expect(aResult.better).toBe("inconclusive");
+    expect(bResult.better).toBe("inconclusive");
+    expect(aResult.bWinShare!.upper).toBe(0.5);
+    expect(bResult.bWinShare!.lower).toBe(0.5);
+    expect(seedComparisonVerdict(a, confidence - 1e-6).better).toBe("a");
+    expect(seedComparisonVerdict(b, confidence - 1e-6).better).toBe("b");
+  });
+
   it("drops ties from the decided seeds and calls an all-tie run a tie", () => {
     const mixed = seedComparisonVerdict([...repeat("tie", 4), ...repeat("b", 6)]);
     expect(mixed.better).toBe("b");
