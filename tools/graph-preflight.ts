@@ -363,7 +363,7 @@ async function main(): Promise<void> {
     console.log(`sha256 ${rel} ${createHash("sha256").update(bytes).digest("hex")}`);
   }
 
-  if (dev["@ttsc/graph"] !== "0.39.2") fail(`root @ttsc/graph is ${String(dev["@ttsc/graph"])}`);
+  if (dev["@ttsc/graph"] !== "0.40.1") fail(`root @ttsc/graph is ${String(dev["@ttsc/graph"])}`);
   for (const rel of RELEASE_PACKAGES.map((dir) => `${dir}/package.json`)) {
     const pkg = await readJson(join(root, rel));
     const names = [
