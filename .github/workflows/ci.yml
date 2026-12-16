@@ -40,7 +40,7 @@ jobs:
           sampo-github-action: "0.23.1"
 
       - name: Validate changesets with the release Sampo
-        uses: bruits/sampo/crates/sampo-github-action@06356d058ad524f7f2a2efd9d77ea99d92703d0f # action 0.23.1, core 0.22.0
+        uses: bruits/sampo/crates/sampo-github-action@b8545014004325e319e47b50e857a76ea47fbaca # action 0.23.1, core 0.22.0
         with:
           command: release
           dry-run: "true"
