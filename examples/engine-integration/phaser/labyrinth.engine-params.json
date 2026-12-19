@@ -1,0 +1,283 @@
+{
+  "format": "idlekit.engine-params",
+  "formatVersion": 1,
+  "source": {
+    "scenarioId": "labyrinth-defense-v1",
+    "title": "Labyrinth Defense Genre V1 (Wave Defense & Time Rewind Prestige)",
+    "scenarioHash": "b13cee896e153f6fa01379a2ff32ee19d5a88b6f7a6889a9185efa1795d3e094",
+    "cliVersion": "0.10.0"
+  },
+  "unit": {
+    "code": "SOUL",
+    "symbol": "S"
+  },
+  "model": {
+    "id": "prestige",
+    "version": 1
+  },
+  "clock": {
+    "stepSec": 10,
+    "durationSec": 7200
+  },
+  "policy": {
+    "mode": "accumulate",
+    "maxLogGap": 14
+  },
+  "strategy": {
+    "id": "scripted",
+    "params": {
+      "schemaVersion": 1,
+      "program": [
+        {
+          "actionId": "prestige.reset"
+        },
+        {
+          "actionId": "buy.generator",
+          "bulkSize": 1
+        }
+      ],
+      "onCannotApply": "skip",
+      "loop": true
+    }
+  },
+  "initial": {
+    "t": 0,
+    "wallet": "120",
+    "vars": {
+      "level": 0,
+      "runStartT": 0
+    },
+    "prestige": {
+      "count": 0,
+      "points": "0",
+      "multiplier": "1"
+    }
+  },
+  "parameters": [
+    {
+      "key": "generator.baseIncome",
+      "type": "amount",
+      "value": "4"
+    },
+    {
+      "key": "generator.costBase",
+      "type": "amount",
+      "value": "18"
+    },
+    {
+      "key": "generator.costGrowth",
+      "type": "number",
+      "value": 1.132
+    },
+    {
+      "key": "generator.growthRate",
+      "type": "number",
+      "value": 1.072
+    },
+    {
+      "key": "generator.idleIncome",
+      "type": "amount",
+      "value": "3"
+    },
+    {
+      "key": "generator.maxLevel",
+      "type": "integer",
+      "value": 300
+    },
+    {
+      "key": "generator.softCap.kind",
+      "type": "string",
+      "value": "pow"
+    },
+    {
+      "key": "generator.softCap.startsAt",
+      "type": "amount",
+      "value": "6e4"
+    },
+    {
+      "key": "generator.softCap.strength",
+      "type": "number",
+      "value": 0.64
+    },
+    {
+      "key": "generator.stochastic.crit.chance",
+      "type": "number",
+      "value": 0.08
+    },
+    {
+      "key": "generator.stochastic.crit.multiplier",
+      "type": "integer",
+      "value": 6
+    },
+    {
+      "key": "generator.stochastic.drops",
+      "type": "string",
+      "encoding": "json",
+      "value": "[{\"id\":\"crusader_chest\",\"ratePerSec\":0.008,\"rewardIncomeSec\":90}]"
+    },
+    {
+      "key": "generator.stochastic.events",
+      "type": "string",
+      "encoding": "json",
+      "value": "[{\"id\":\"hero_crusade_wave\",\"windowSec\":600,\"chance\":0.4,\"durationSec\":60,\"incomeMultiplier\":5}]"
+    },
+    {
+      "key": "prestige.formula.exponent",
+      "type": "number",
+      "value": 0.55
+    },
+    {
+      "key": "prestige.formula.kind",
+      "type": "string",
+      "value": "root"
+    },
+    {
+      "key": "prestige.formula.scale",
+      "type": "integer",
+      "value": 1
+    },
+    {
+      "key": "prestige.keepLevels",
+      "type": "integer",
+      "value": 5
+    },
+    {
+      "key": "prestige.minGain",
+      "type": "integer",
+      "value": 2
+    },
+    {
+      "key": "prestige.minRunSec",
+      "type": "integer",
+      "value": 600
+    },
+    {
+      "key": "prestige.multiplierMode",
+      "type": "string",
+      "value": "additive"
+    },
+    {
+      "key": "prestige.multiplierPerPoint",
+      "type": "number",
+      "value": 0.16
+    },
+    {
+      "key": "prestige.requirement",
+      "type": "amount",
+      "value": "3e4"
+    },
+    {
+      "key": "prestige.starterCash",
+      "type": "amount",
+      "value": "120"
+    }
+  ],
+  "curves": [],
+  "scenarioSections": {
+    "meta": {
+      "description": "Genre reference: an underground wave-defense labyrinth. Skeleton levels are the prestige@1 generator; SOUL is the unit and CORE the prestige currency earned by a Time Rewind reset. A Bedrock Seal pow softCap bends late production, seeded crits, crusader-chest drops, and hero crusade waves vary income, and the monetization block models a high-ARPPU cohort. Derived from the verified Lich Rich economy (abyss-labyrinth-v1).",
+      "tags": [
+        "genre",
+        "labyrinth-defense",
+        "wave-defense",
+        "prestige",
+        "time-rewind",
+        "stochastic",
+        "high-arppu"
+      ]
+    },
+    "design": {
+      "intent": "strategic-optimization",
+      "sessionPattern": {
+        "id": "short-bursts",
+        "days": 3
+      }
+    },
+    "constraints": {
+      "minPrestigeIntervalSec": 300
+    },
+    "analysis": {
+      "eta": {
+        "mode": "simulate"
+      },
+      "growth": {
+        "windowSec": 300
+      },
+      "experience": {
+        "draws": 8,
+        "quantiles": [
+          0.1,
+          0.5,
+          0.9
+        ]
+      }
+    },
+    "monetization": {
+      "cohorts": {
+        "baseUsers": 10000
+      },
+      "retention": {
+        "d1": 0.51,
+        "d7": 0.28,
+        "d30": 0.15,
+        "d90": 0.08,
+        "longTailDailyDecay": 0.01
+      },
+      "revenue": {
+        "payerConversion": 0.048,
+        "arppuDaily": 92000,
+        "adArpDau": 100,
+        "platformFeeRate": 0.3,
+        "grossMarginRate": 0.92,
+        "progressionRevenueLift": 0.5,
+        "progressionLogSpan": 8
+      },
+      "acquisition": {
+        "cpi": 16000
+      },
+      "uncertainty": {
+        "enabled": true,
+        "draws": 300,
+        "quantiles": [
+          0.1,
+          0.5,
+          0.9
+        ],
+        "seed": 20261219,
+        "sigma": {
+          "retention": 0.08,
+          "conversion": 0.12,
+          "arppu": 0.22,
+          "ad": 0.15
+        },
+        "correlation": {
+          "retentionConversion": 0.4,
+          "retentionArppu": 0.35,
+          "retentionAd": 0.1,
+          "conversionArppu": 0.45,
+          "conversionAd": 0.15,
+          "arppuAd": 0.1
+        }
+      }
+    },
+    "outputs": {
+      "format": "json",
+      "report": {
+        "checkpointsSec": [
+          300,
+          900,
+          1800,
+          3600,
+          7200
+        ],
+        "includeTrace": true,
+        "traceEverySteps": 6,
+        "includeGrowth": true,
+        "includeUX": true
+      }
+    }
+  },
+  "notes": [
+    "Model prestige@1 has no derived engine curves. Parameters are exported as declared; curves and level tables are not derived."
+  ]
+}

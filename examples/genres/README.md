@@ -2,7 +2,7 @@
 
 Korean version: [README_ko.md](./README_ko.md)
 
-Each file here is the output of `idk init scenario --preset <genre>`, kept equal to the CLI source by `bun run templates:check`. Every preset runs on a built-in model and needs no plugin.
+Each file here is the output of `idk init scenario --preset <genre>`, kept equal to the CLI source by `bun run templates:check`. Every preset runs on a built-in model and needs no plugin. `labyrinth-defense-v1.json` is an extra reference scenario, not a CLI preset.
 
 | Preset | File | Model | What it shows |
 | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ Each file here is the output of `idk init scenario --preset <genre>`, kept equal
 | `prestige-heavy` | [`prestige-heavy-v1.json`](./prestige-heavy-v1.json) | `prestige` | Short runs; the `scripted` strategy takes `prestige.reset` as soon as it is offered |
 | `crafting` | [`crafting-v1.json`](./crafting-v1.json) | `production-chain` | Gather wood and stone, craft planks and tools, sell tools; unlock gates and a storage cap |
 | `session-arcade` | [`session-arcade-v1.json`](./session-arcade-v1.json) | `exponential` | A 30-minute loop with frequent crits, bonus rounds, and a log soft cap |
+| `labyrinth-defense` (reference) | [`labyrinth-defense-v1.json`](./labyrinth-defense-v1.json) | `prestige` | An underground wave-defense labyrinth: skeleton levels, SOUL income with a Bedrock Seal soft cap and seeded crusade waves, a Time Rewind reset that grants CORE, and a high-ARPPU monetization block |
 
 ## Presets
 
@@ -74,6 +75,23 @@ idk experience crafting-v1.json --format md
 idk experience session-arcade-v1.json --format md
 idk evaluate session-arcade-v1.json --horizons 30m,2h --format md
 ```
+
+### `labyrinth-defense` (reference scenario)
+
+- Status: a reference scenario, not an `idk init scenario --preset` genre. It is not generated from the CLI templates, and `templates:check` does not compare it. Its numbers are the verified Lich Rich labyrinth economy.
+- Intent: `strategic-optimization` in `short-bursts` sessions over 3 days. Waves push into the labyrinth, skeleton levels raise SOUL income, and a Time Rewind (the `prestige.reset` action) trades the run for permanent CORE points.
+- Key params: `costBase` 18 SOUL with `costGrowth` 1.132 and `maxLevel` 300; `idleIncome` 3 and `baseIncome` 4 with `growthRate` 1.072; the Bedrock Seal `softCap` (`pow`, starts at `6e4`, strength 0.64); `stochastic.crit` (8%, x6), the `crusader_chest` drop (0.008/s, 90s of income), and the `hero_crusade_wave` event (40% per 10 min, 60s at x5). The Time Rewind needs `requirement` `3e4` run worth, a `root` formula with exponent 0.55, `multiplierPerPoint` 0.16 (`additive`), `minRunSec` 600, `minGain` 2, `starterCash` 120, and `keepLevels` 5. The `monetization` block models a high-ARPPU cohort (`arppuDaily` 92000 KRW, payer conversion 4.8%, D90 retention 8%).
+- Verified with seed `20261219`: `simulate` ends the 2h run after 11 Time Rewinds with 85 CORE (x14.6); `prestige-cycle` picks a 1200s interval; D90 net LTV is about 52,723 KRW per user.
+- Recommended commands:
+
+```bash
+idk simulate labyrinth-defense-v1.json --seed 20261219 --format md
+idk prestige-cycle labyrinth-defense-v1.json --seed 20261219 --format md
+idk ltv labyrinth-defense-v1.json --seed 20261219 --format md
+idk export engine labyrinth-defense-v1.json --target generic --out ../engine-integration/phaser/labyrinth.engine-params.json
+```
+
+The export feeds the Phaser 4 / TypeScript adapter in [examples/engine-integration/phaser](../engine-integration/phaser/README.md).
 
 ## Tutorial
 

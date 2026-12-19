@@ -19,6 +19,7 @@ This example connects one idlekit scenario to Godot, Unity, and game-side TypeSc
 | `import/balance-sheet.json` + `.mapping.json` | Nested balance sheet imported field by field |
 | `ts-runtime/economy.ts` | Game-side economy code with no idlekit imports |
 | `ts-runtime/runtime-plugin.ts` | Plugin that exports it as `runtimes` |
+| `phaser/` | Phaser 4 / TypeScript adapter that binds the labyrinth-defense `idlekit.engine-params` export into run-time costs, production, CORE prestige, and HUD text ([phaser/README.md](./phaser/README.md)) |
 
 The committed exports are regenerated and compared by the CLI tests and `bun run docs:verify:quick`, so they always match the CLI.
 
@@ -61,3 +62,7 @@ The script loads `data/cafe_economy.tres` as `IdlekitEconomy`, prints a few pric
 ## Unity
 
 Copy `unity/IdlekitEconomy.cs` into your project and `unity/Editor/IdlekitEconomyImporter.cs` into an `Editor` folder. Use **Assets → idlekit → Import Economy JSON** and pick `cafe_economy.json`. At run time, `CostAt(owned)` and `IncomeAt(owned, multiplier)` read the table and fall back to the curves past its end.
+
+## Phaser 4 / TypeScript
+
+[`phaser/`](./phaser/README.md) binds `phaser/labyrinth.engine-params.json`, exported from [`../genres/labyrinth-defense-v1.json`](../genres/labyrinth-defense-v1.json), into a Phaser 4 scene bridge. Run `bun examples/engine-integration/phaser/index.ts` for a headless demo and `bun test examples/engine-integration/phaser` for its checks.

@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "id": "labyrinth-defense-v1",
+    "title": "Labyrinth Defense Genre V1 (Wave Defense & Time Rewind Prestige)",
+    "description": "Genre reference: an underground wave-defense labyrinth. Skeleton levels are the prestige@1 generator; SOUL is the unit and CORE the prestige currency earned by a Time Rewind reset. A Bedrock Seal pow softCap bends late production, seeded crits, crusader-chest drops, and hero crusade waves vary income, and the monetization block models a high-ARPPU cohort. Derived from the verified Lich Rich economy (abyss-labyrinth-v1).",
+    "tags": [
+      "genre",
+      "labyrinth-defense",
+      "wave-defense",
+      "prestige",
+      "time-rewind",
+      "stochastic",
+      "high-arppu"
+    ]
+  },
+  "unit": {
+    "code": "SOUL",
+    "symbol": "S"
+  },
+  "policy": {
+    "mode": "accumulate",
+    "maxLogGap": 14
+  },
+  "model": {
+    "id": "prestige",
+    "version": 1,
+    "params": {
+      "generator": {
+        "idleIncome": "3",
+        "baseIncome": "4",
+        "growthRate": 1.072,
+        "costBase": "18",
+        "costGrowth": 1.132,
+        "maxLevel": 300,
+        "softCap": {
+          "kind": "pow",
+          "startsAt": "6e4",
+          "strength": 0.64
+        },
+        "stochastic": {
+          "crit": {
+            "chance": 0.08,
+            "multiplier": 6
+          },
+          "drops": [
+            {
+              "id": "crusader_chest",
+              "ratePerSec": 0.008,
+              "rewardIncomeSec": 90
+            }
+          ],
+          "events": [
+            {
+              "id": "hero_crusade_wave",
+              "windowSec": 600,
+              "chance": 0.4,
+              "durationSec": 60,
+              "incomeMultiplier": 5
+            }
+          ]
+        }
+      },
+      "prestige": {
+        "requirement": "3e4",
+        "formula": {
+          "kind": "root",
+          "scale": 1,
+          "exponent": 0.55
+        },
+        "multiplierPerPoint": 0.16,
+        "multiplierMode": "additive",
+        "minRunSec": 600,
+        "minGain": 2,
+        "starterCash": "120",
+        "keepLevels": 5
+      }
+    }
+  },
+  "initial": {
+    "t": 0,
+    "wallet": {
+      "unit": "SOUL",
+      "amount": "120",
+      "bucket": "0"
+    },
+    "vars": {
+      "level": 0,
+      "runStartT": 0
+    },
+    "prestige": {
+      "count": 0,
+      "points": "0",
+      "multiplier": "1"
+    }
+  },
+  "clock": {
+    "stepSec": 10,
+    "durationSec": 7200
+  },
+  "strategy": {
+    "id": "scripted",
+    "params": {
+      "schemaVersion": 1,
+      "program": [
+        {
+          "actionId": "prestige.reset"
+        },
+        {
+          "actionId": "buy.generator",
+          "bulkSize": 1
+        }
+      ],
+      "onCannotApply": "skip",
+      "loop": true
+    }
+  },
+  "analysis": {
+    "eta": {
+      "mode": "simulate"
+    },
+    "growth": {
+      "windowSec": 300
+    },
+    "experience": {
+      "draws": 8,
+      "quantiles": [
+        0.1,
+        0.5,
+        0.9
+      ]
+    }
+  },
+  "constraints": {
+    "minPrestigeIntervalSec": 300
+  },
+  "design": {
+    "intent": "strategic-optimization",
+    "sessionPattern": {
+      "id": "short-bursts",
+      "days": 3
+    }
+  },
+  "monetization": {
+    "cohorts": {
+      "baseUsers": 10000
+    },
+    "retention": {
+      "d1": 0.51,
+      "d7": 0.28,
+      "d30": 0.15,
+      "d90": 0.08,
+      "longTailDailyDecay": 0.01
+    },
+    "revenue": {
+      "payerConversion": 0.048,
+      "arppuDaily": 92000,
+      "adArpDau": 100,
+      "platformFeeRate": 0.3,
+      "grossMarginRate": 0.92,
+      "progressionRevenueLift": 0.5,
+      "progressionLogSpan": 8
+    },
+    "acquisition": {
+      "cpi": 16000
+    },
+    "uncertainty": {
+      "enabled": true,
+      "draws": 300,
+      "quantiles": [
+        0.1,
+        0.5,
+        0.9
+      ],
+      "seed": 20261219,
+      "sigma": {
+        "retention": 0.08,
+        "conversion": 0.12,
+        "arppu": 0.22,
+        "ad": 0.15
+      },
+      "correlation": {
+        "retentionConversion": 0.4,
+        "retentionArppu": 0.35,
+        "retentionAd": 0.1,
+        "conversionArppu": 0.45,
+        "conversionAd": 0.15,
+        "arppuAd": 0.1
+      }
+    }
+  },
+  "outputs": {
+    "format": "json",
+    "report": {
+      "checkpointsSec": [
+        300,
+        900,
+        1800,
+        3600,
+        7200
+      ],
+      "includeTrace": true,
+      "traceEverySteps": 6,
+      "includeGrowth": true,
+      "includeUX": true
+    }
+  }
+}

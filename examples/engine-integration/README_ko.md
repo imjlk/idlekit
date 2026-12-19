@@ -19,6 +19,7 @@
 | `import/balance-sheet.json` + `.mapping.json` | 필드 단위로 import하는 중첩 밸런스 시트 |
 | `ts-runtime/economy.ts` | idlekit import가 없는 게임 쪽 경제 코드 |
 | `ts-runtime/runtime-plugin.ts` | 이를 `runtimes`로 export하는 플러그인 |
+| `phaser/` | labyrinth-defense `idlekit.engine-params` export를 런타임 비용, 생산, CORE 프레스티지, HUD 텍스트에 연결하는 Phaser 4 / TypeScript 어댑터([phaser/README_ko.md](./phaser/README_ko.md)) |
 
 커밋된 export 파일은 CLI 테스트와 `bun run docs:verify:quick`이 다시 생성해 비교하므로 항상 CLI와 일치한다.
 
@@ -61,3 +62,7 @@ godot --headless --path . --script res://tools/check_economy.gd
 ## Unity
 
 `unity/IdlekitEconomy.cs`를 프로젝트에, `unity/Editor/IdlekitEconomyImporter.cs`를 `Editor` 폴더에 복사한다. **Assets → idlekit → Import Economy JSON**에서 `cafe_economy.json`을 고른다. 런타임에서 `CostAt(owned)`와 `IncomeAt(owned, multiplier)`는 테이블을 읽고, 테이블 끝을 넘으면 곡선을 쓴다.
+
+## Phaser 4 / TypeScript
+
+[`phaser/`](./phaser/README_ko.md)는 [`../genres/labyrinth-defense-v1.json`](../genres/labyrinth-defense-v1.json)에서 export한 `phaser/labyrinth.engine-params.json`을 Phaser 4 씬 브리지에 연결한다. headless 데모는 `bun examples/engine-integration/phaser/index.ts`, 검사는 `bun test examples/engine-integration/phaser`로 실행한다.

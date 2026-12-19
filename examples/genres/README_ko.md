@@ -2,7 +2,7 @@
 
 English version: [README.md](./README.md)
 
-이 디렉터리의 파일은 각각 `idk init scenario --preset <genre>`의 출력이며, `bun run templates:check`가 CLI 소스와 같은지 확인한다. 모든 프리셋은 내장 모델에서 돌아가므로 plugin이 필요 없다.
+이 디렉터리의 파일은 각각 `idk init scenario --preset <genre>`의 출력이며, `bun run templates:check`가 CLI 소스와 같은지 확인한다. 모든 프리셋은 내장 모델에서 돌아가므로 plugin이 필요 없다. `labyrinth-defense-v1.json`은 CLI 프리셋이 아닌 추가 레퍼런스 시나리오다.
 
 | 프리셋 | 파일 | 모델 | 보여 주는 것 |
 | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ English version: [README.md](./README.md)
 | `prestige-heavy` | [`prestige-heavy-v1.json`](./prestige-heavy-v1.json) | `prestige` | 짧은 런. `scripted` 전략이 `prestige.reset`이 열리자마자 리셋한다 |
 | `crafting` | [`crafting-v1.json`](./crafting-v1.json) | `production-chain` | 나무와 돌을 모아 판자와 도구를 만들고 도구를 판다. 해금 조건과 저장 상한 |
 | `session-arcade` | [`session-arcade-v1.json`](./session-arcade-v1.json) | `exponential` | 잦은 치명타, 보너스 라운드, log 소프트캡을 가진 30분 루프 |
+| `labyrinth-defense`(레퍼런스) | [`labyrinth-defense-v1.json`](./labyrinth-defense-v1.json) | `prestige` | 지하 웨이브 디펜스 미궁. 스켈레톤 레벨, 기반암 봉인 소프트캡과 시드 고정 성전 웨이브가 있는 SOUL 수입, CORE를 주는 시간 되돌리기 리셋, 고 ARPPU 수익화 블록 |
 
 ## 프리셋
 
@@ -74,6 +75,23 @@ idk experience crafting-v1.json --format md
 idk experience session-arcade-v1.json --format md
 idk evaluate session-arcade-v1.json --horizons 30m,2h --format md
 ```
+
+### `labyrinth-defense`(레퍼런스 시나리오)
+
+- 상태: `idk init scenario --preset` 장르가 아닌 레퍼런스 시나리오다. CLI 템플릿에서 생성되지 않으며 `templates:check`도 비교하지 않는다. 수치는 검증된 Lich Rich 미궁 경제를 그대로 쓴다.
+- 의도: 3일 동안의 `short-bursts` 세션 안의 `strategic-optimization`. 웨이브가 미궁으로 밀려오고, 스켈레톤 레벨이 SOUL 수입을 올리며, 시간 되돌리기(`prestige.reset` 액션)가 런을 영구 CORE 포인트로 바꾼다.
+- 주요 파라미터: `costBase` 18 SOUL, `costGrowth` 1.132, `maxLevel` 300. `idleIncome` 3, `baseIncome` 4, `growthRate` 1.072. 기반암 봉인 `softCap`(`pow`, `6e4`부터, 강도 0.64). `stochastic.crit`(8%, x6), `crusader_chest` 드롭(초당 0.008, 수입 90초분), `hero_crusade_wave` 이벤트(10분마다 40%, 60초 동안 x5). 시간 되돌리기는 런 순자산 `requirement` `3e4`, 지수 0.55인 `root` 공식, `multiplierPerPoint` 0.16(`additive`), `minRunSec` 600, `minGain` 2, `starterCash` 120, `keepLevels` 5를 쓴다. `monetization` 블록은 고 ARPPU 코호트(`arppuDaily` 92000 KRW, 결제 전환 4.8%, D90 잔존 8%)를 모델링한다.
+- 시드 `20261219` 검증 결과: `simulate`는 2시간 런을 시간 되돌리기 11회, CORE 85(x14.6)로 끝낸다. `prestige-cycle`은 1200초 간격을 고른다. D90 순 LTV는 유저당 약 52,723 KRW다.
+- 권장 명령:
+
+```bash
+idk simulate labyrinth-defense-v1.json --seed 20261219 --format md
+idk prestige-cycle labyrinth-defense-v1.json --seed 20261219 --format md
+idk ltv labyrinth-defense-v1.json --seed 20261219 --format md
+idk export engine labyrinth-defense-v1.json --target generic --out ../engine-integration/phaser/labyrinth.engine-params.json
+```
+
+이 export는 [examples/engine-integration/phaser](../engine-integration/phaser/README_ko.md)의 Phaser 4 / TypeScript 어댑터가 읽는다.
 
 ## 튜토리얼
 
