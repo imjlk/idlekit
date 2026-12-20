@@ -2,10 +2,13 @@ import { defineCommand, option } from "../runtime/command";
 import {
   assertHorizonReached,
   constraintsWithAnchor,
+  evaluateSkuCatalog,
+  parseSkuCatalogV1,
   runScenario,
   validateScenarioV1,
   type CompiledScenario,
   type ScenarioV1,
+  type SkuCatalogReport,
 } from "@idlekit/core";
 import { resolve } from "path";
 import { z } from "zod";
@@ -17,6 +20,7 @@ import { buildOutputMeta, deriveDeterministicRunId } from "../io/outputMeta";
 import { writeCommandReplayArtifact } from "../io/replayPolicy";
 import { prepareResolvedRun } from "../lib/runConfiguration";
 import { readScenarioFile } from "../io/readScenario";
+import { readTextFile } from "../runtime/bun";
 import { ltvCsvRows, renderLtvMarkdown } from "../io/renderLtv";
 import { writeOutput } from "../io/writeOutput";
 import {
@@ -511,6 +515,9 @@ export default defineCommand({
     draws: option(z.coerce.number().int().positive().optional(), {
       description: "Monte Carlo draws override (uses scenario.monetization.uncertainty.draws by default)",
     }),
+    "sku-catalog": option(z.string().optional(), {
+      description: "Optional bottom-up SKU catalog & gacha pity JSON file for payer ARPPU analysis",
+    }),
     "run-id": option(z.string().optional(), {
       description: "Optional run identifier used in output metadata",
     }),
@@ -593,6 +600,27 @@ export default defineCommand({
       effectiveEngine: prepared.engine.effectiveId,
       stageScope: { ltv: opened.plan.stage.applies },
     });
+    let skuCatalog: SkuCatalogReport | undefined;
+    if (flags["sku-catalog"]) {
+      const catalogAbs = resolve(flags["sku-catalog"]);
+      const rawCatalogText = await readTextFile(catalogAbs).catch((error) => {
+        throw cliError("CLI_USAGE", `Failed to read --sku-catalog file ${catalogAbs}: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawCatalogText);
+      } catch (error) {
+        throw cliError("CLI_USAGE", `Invalid JSON in --sku-catalog file ${catalogAbs}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      try {
+        const parsedCatalog = parseSkuCatalogV1(parsedJson);
+        const maxHorizonSec = analysis.horizons.reduce((acc, row) => Math.max(acc, row.seconds), 86400);
+        skuCatalog = evaluateSkuCatalog(parsedCatalog, maxHorizonSec / 86400);
+      } catch (error) {
+        throw cliError("CLI_USAGE", `Invalid --sku-catalog schema: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
     const jsonOutput = {
       scenario: scenarioPath,
       run: analysis.run,
@@ -600,6 +628,7 @@ export default defineCommand({
       horizons: analysis.horizons,
       summary: analysis.summary,
       insights: analysis.insights,
+      ...(skuCatalog ? { skuCatalog } : {}),
     };
     const output = flags.format === "json"
       ? jsonOutput
@@ -612,6 +641,7 @@ export default defineCommand({
             assumptionsWarning: analysis.monetization.assumptions.warning,
             cpi: analysis.monetization.config.acquisition.cpi,
             insight: analysis.insights.summary,
+            ...(skuCatalog ? { skuCatalog } : {}),
           })
         : ltvCsvRows(analysis.horizons);
 

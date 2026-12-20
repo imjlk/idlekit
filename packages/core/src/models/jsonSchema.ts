@@ -3,18 +3,21 @@ import { EXPONENTIAL_MODEL_ID, exponentialParamsSchema } from "./exponential";
 import { MULTI_CURRENCY_MODEL_ID, multiCurrencyParamsSchema } from "./multiCurrency";
 import { PRESTIGE_MODEL_ID, prestigeParamsSchema } from "./prestige";
 import { PRODUCTION_CHAIN_MODEL_ID, productionChainParamsSchema } from "./productionChain";
+import { STAGE_COMBAT_MODEL_ID, stageCombatParamsSchema } from "./stageCombat";
 
 export type BuiltinModelId =
   | typeof EXPONENTIAL_MODEL_ID
   | typeof PRESTIGE_MODEL_ID
   | typeof MULTI_CURRENCY_MODEL_ID
-  | typeof PRODUCTION_CHAIN_MODEL_ID;
+  | typeof PRODUCTION_CHAIN_MODEL_ID
+  | typeof STAGE_COMBAT_MODEL_ID;
 
 const sources = [
   [EXPONENTIAL_MODEL_ID, exponentialParamsSchema, "Params of the built-in exponential@1 model."],
   [PRESTIGE_MODEL_ID, prestigeParamsSchema, "Params of the built-in prestige@1 model."],
   [MULTI_CURRENCY_MODEL_ID, multiCurrencyParamsSchema, "Params of the built-in multi-currency@1 model."],
   [PRODUCTION_CHAIN_MODEL_ID, productionChainParamsSchema, "Params of the built-in production-chain@1 model."],
+  [STAGE_COMBAT_MODEL_ID, stageCombatParamsSchema, "Params of the built-in stage-combat@1 model."],
 ] as const;
 
 /** `$id` of the params schema that `docs/schemas/models/` stores for a built-in model. */

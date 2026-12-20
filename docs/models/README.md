@@ -2,7 +2,7 @@
 
 Korean version: [README_ko.md](./README_ko.md)
 
-`@idlekit/core` ships four models besides `linear`. The CLI registers all of them, so a scenario can name one in `model.id` without a plugin. Each one is a `ModelFactory` with a params schema and a vars schema, so `validateScenarioV1`, `compileScenario`, `runScenario`, `analyzeGrowth`, and the reset-cycle analyses read it like any plugin model.
+`@idlekit/core` ships five models besides `linear`. The CLI registers all of them, so a scenario can name one in `model.id` without a plugin. Each one is a `ModelFactory` with a params schema and a vars schema, so `validateScenarioV1`, `compileScenario`, `runScenario`, `analyzeGrowth`, and the reset-cycle analyses read it like any plugin model.
 
 | `model.id` | What it models | Tutorial | Params schema |
 | --- | --- | --- | --- |
@@ -10,8 +10,9 @@ Korean version: [README_ko.md](./README_ko.md)
 | `prestige` | The `exponential` generator plus a first-class reset: points, multiplier, run length, kept levels | [`27-prestige-loop-v1.json`](../../examples/tutorials/27-prestige-loop-v1.json) | [`prestige.params.v1.schema.json`](../schemas/models/prestige.params.v1.schema.json) |
 | `multi-currency` | A wallet currency plus capped secondary currencies, exchanges with fees, and auto-conversion | [`28-twin-currency-v1.json`](../../examples/tutorials/28-twin-currency-v1.json) | [`multi-currency.params.v1.schema.json`](../schemas/models/multi-currency.params.v1.schema.json) |
 | `production-chain` | Recipes that turn resources into resources or cash, with batch times, build costs, level gates, and bottleneck analysis | [`29-factory-chain-v1.json`](../../examples/tutorials/29-factory-chain-v1.json) | [`production-chain.params.v1.schema.json`](../schemas/models/production-chain.params.v1.schema.json) |
+| `stage-combat` | Exponential generator economy plus deterministic sector/wave combat, boss timer gates, and Soft Rewind | — | [`stage-combat.params.v1.schema.json`](../schemas/models/stage-combat.params.v1.schema.json) |
 
-Model pages: [exponential](./exponential.md), [prestige](./prestige.md), [multi-currency](./multi-currency.md), [production-chain](./production-chain.md).
+Model pages: [exponential](./exponential.md), [prestige](./prestige.md), [multi-currency](./multi-currency.md), [production-chain](./production-chain.md), [stage-combat](./stage-combat.md).
 
 ## Shared rules
 

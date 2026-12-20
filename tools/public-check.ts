@@ -52,6 +52,7 @@ const DOCS_WITH_KO = [
   "docs/models/prestige.md",
   "docs/models/multi-currency.md",
   "docs/models/production-chain.md",
+  "docs/models/stage-combat.md",
   "examples/adapter-pattern/README.md",
   "examples/engine-integration/README.md",
   "examples/money-package/README.md",

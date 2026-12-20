@@ -64,6 +64,14 @@ Typed properties: `cost_table` and `income_table` are `PackedFloat64Array`, `par
 
 The JSON output uses camelCase fields that `JsonUtility` maps onto the `IdlekitEconomy` ScriptableObject in [examples/engine-integration/unity](../examples/engine-integration/unity/IdlekitEconomy.cs). Each amount has a `double` field and, where precision matters, a text field (`text`, `baseText`, `costText`). `initialVarsJson` holds `initial.vars` as JSON text in every export, since `JsonUtility` cannot read a free-form object. The editor menu `Assets/idlekit/Import Economy JSON` creates the asset. CSV output is one table for spreadsheet-style importers: `level,cost,totalCost,incomePerSec` or `key,type,role,value`.
 
+### TypeScript
+
+`--target ts` emits a self-contained TypeScript module exporting the `EngineParamsV1` object as `as const` (default constant name `IDLEKIT_ENGINE_PARAMS`, overridable with `--ts-name`). Pass `--tables <file.json>` to bundle custom game design tables alongside the economy parameters as `<ConstName>_TABLES` with inferred readonly types.
+
+```bash
+idk export engine scenario.json --target ts --tables design-tables.json --ts-name GAME_ECONOMY --out game-economy.ts
+```
+
 ## Import
 
 `idk import scenario` reads a CSV, JSON, or YAML table and writes `ScenarioV1`. It validates the result with the same registries as `idk validate` before writing. Without `--out`, stdout holds only the scenario JSON and warnings go to stderr. With `--out`, the confirmation and fit summary go to stdout and warnings to stderr.

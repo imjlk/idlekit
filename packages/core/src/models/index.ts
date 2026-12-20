@@ -3,6 +3,7 @@ import { createExponentialFactory } from "./exponential";
 import { createMultiCurrencyFactory } from "./multiCurrency";
 import { createPrestigeFactory } from "./prestige";
 import { createProductionChainFactory } from "./productionChain";
+import { createStageCombatFactory } from "./stageCombat";
 
 export {
   EXPONENTIAL_MODEL_ID,
@@ -61,6 +62,21 @@ export {
   type ProductionChainParamsInput,
   type ProductionChainVars,
 } from "./productionChain";
+export {
+  STAGE_COMBAT_MODEL_ID,
+  createStageCombatFactory,
+  createStageCombatModel,
+  parseStageCombatParams,
+  stageCombatDps,
+  stageCombatGlobalWaveIndex,
+  stageCombatParamsSchema,
+  stageCombatVarsSchema,
+  stageCombatWaveHp,
+  stageCombatWaveReward,
+  type StageCombatParams,
+  type StageCombatParamsInput,
+  type StageCombatVars,
+} from "./stageCombat";
 export { BuiltinModelRangeError } from "./shared";
 export { builtinModelParamsJsonSchemas, builtinModelParamsSchemaId, type BuiltinModelId } from "./jsonSchema";
 
@@ -69,5 +85,11 @@ export { builtinModelParamsJsonSchemas, builtinModelParamsSchemaId, type Builtin
  * Each call returns new factory objects.
  */
 export function builtinModelFactories(): ModelFactory[] {
-  return [createExponentialFactory(), createPrestigeFactory(), createMultiCurrencyFactory(), createProductionChainFactory()];
+  return [
+    createExponentialFactory(),
+    createPrestigeFactory(),
+    createMultiCurrencyFactory(),
+    createProductionChainFactory(),
+    createStageCombatFactory(),
+  ];
 }

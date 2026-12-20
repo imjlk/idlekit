@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { compileScenario, createModelRegistry, createNumberEngine, type ScenarioV1 } from "@idlekit/core";
 import { createLinearFactory } from "../plugin/linearModel";
-import { emitGodotJson, emitGodotTres, emitUnityJson, emitUnityCsv, supportedFileFormats } from "./emitters";
+import { emitEngineFile, emitGodotJson, emitGodotTres, emitTypeScriptModule, emitUnityJson, emitUnityCsv, supportedFileFormats } from "./emitters";
 import { buildEngineParams, decodeEngineParameter, ENGINE_PARAMS_FORMAT, formatEngineNumber, isEngineParamsDocument, type EngineParamsV1 } from "./engineParams";
 import { verifyRuntime, withinTolerance } from "./runtimeVerify";
 import { loadRegistries } from "../plugin/load";
@@ -407,5 +407,57 @@ describe("engine integration fidelity", () => {
 
   it("writes Unity initialVarsJson for every format", () => {
     expect(JSON.parse(JSON.parse(emitUnityJson(doc())).initialVarsJson)).toEqual({ producers: 1, nested: { a: 1 } });
+  });
+
+  it("emits a strict TypeScript module with byte-equal tables for --target ts", async () => {
+    expect(supportedFileFormats("ts")).toEqual(["ts"]);
+    const tables = {
+      tiers: [{ id: "common", mult: 1 }, { id: "mythic", mult: 8.5 }],
+      bossTimerSec: 30,
+    };
+    const tsCode = emitEngineFile({
+      doc: doc(),
+      target: "ts",
+      fileFormat: "ts",
+      tsConstName: "STARFALL_PARAMS",
+      tables,
+    });
+    expect(tsCode).toContain("export const STARFALL_PARAMS =");
+    expect(tsCode).toContain("export type STARFALL_PARAMSType = typeof STARFALL_PARAMS;");
+    expect(tsCode).toContain("export const STARFALL_PARAMS_TABLES =");
+    expect(tsCode).toContain("export type STARFALL_PARAMSTablesType = typeof STARFALL_PARAMS_TABLES;");
+
+    // Verify strict TypeScript compilation (noEmit) and byte-equal JSON payload preservation.
+    const { mkdtemp, rm, writeFile } = await import("fs/promises");
+    const { tmpdir } = await import("os");
+    const { join, resolve } = await import("path");
+    const dir = await mkdtemp(join(tmpdir(), "idlekit-ts-export-"));
+    try {
+      const filePath = join(dir, "starfall.ts");
+      const tsconfigPath = join(dir, "tsconfig.json");
+      await writeFile(filePath, tsCode);
+      await writeFile(
+        tsconfigPath,
+        JSON.stringify({
+          compilerOptions: { strict: true, noEmit: true, target: "ES2022", module: "ESNext" },
+          files: ["starfall.ts"],
+        }),
+      );
+      const tscBin = resolve(import.meta.dir, "../../../../node_modules/.bin/tsc");
+      const check = Bun.spawnSync([tscBin, "-p", tsconfigPath, "--noEmit"], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(check.exitCode).toBe(0);
+
+      const tablesMatch = tsCode.match(/export const STARFALL_PARAMS_TABLES = ([\s\S]*?) as const;/);
+      expect(tablesMatch).not.toBeNull();
+      expect(JSON.parse(tablesMatch![1]!)).toEqual(tables);
+      expect(JSON.stringify(JSON.parse(tablesMatch![1]!))).toBe(JSON.stringify(tables));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+
+    expect(() => emitTypeScriptModule(doc(), { constName: "123-bad" })).toThrow("Invalid TypeScript identifier");
   });
 });

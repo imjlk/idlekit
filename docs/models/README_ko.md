@@ -2,7 +2,7 @@
 
 English version: [README.md](./README.md)
 
-`@idlekit/core`는 `linear` 외에 네 가지 모델을 기본 제공한다. CLI가 모두 등록하므로 시나리오의 `model.id`에 이름만 쓰면 플러그인 없이 쓸 수 있다. 각 모델은 params 스키마와 vars 스키마를 가진 `ModelFactory`라서 `validateScenarioV1`, `compileScenario`, `runScenario`, `analyzeGrowth`, 리셋 사이클 분석이 플러그인 모델과 똑같이 읽는다.
+`@idlekit/core`는 `linear` 외에 다섯 가지 모델을 기본 제공한다. CLI가 모두 등록하므로 시나리오의 `model.id`에 이름만 쓰면 플러그인 없이 쓸 수 있다. 각 모델은 params 스키마와 vars 스키마를 가진 `ModelFactory`라서 `validateScenarioV1`, `compileScenario`, `runScenario`, `analyzeGrowth`, 리셋 사이클 분석이 플러그인 모델과 똑같이 읽는다.
 
 | `model.id` | 모델링 대상 | 튜토리얼 | params 스키마 |
 | --- | --- | --- | --- |
@@ -10,8 +10,9 @@ English version: [README.md](./README.md)
 | `prestige` | `exponential` 생산기 + 1급 리셋: 포인트, 배율, 런 길이, 유지 레벨 | [`27-prestige-loop-v1.json`](../../examples/tutorials/27-prestige-loop-v1.json) | [`prestige.params.v1.schema.json`](../schemas/models/prestige.params.v1.schema.json) |
 | `multi-currency` | 지갑 통화 + 상한 있는 보조 통화, 수수료 있는 환전, 자동 변환 | [`28-twin-currency-v1.json`](../../examples/tutorials/28-twin-currency-v1.json) | [`multi-currency.params.v1.schema.json`](../schemas/models/multi-currency.params.v1.schema.json) |
 | `production-chain` | 자원을 자원이나 현금으로 바꾸는 레시피, 배치 시간, 건설 비용, 레벨 게이트, 병목 분석 | [`29-factory-chain-v1.json`](../../examples/tutorials/29-factory-chain-v1.json) | [`production-chain.params.v1.schema.json`](../schemas/models/production-chain.params.v1.schema.json) |
+| `stage-combat` | `exponential` 생산기 경제 + 결정적 섹터·웨이브 전투, 보스 제한시간 게이트, Soft Rewind | — | [`stage-combat.params.v1.schema.json`](../schemas/models/stage-combat.params.v1.schema.json) |
 
-모델별 문서: [exponential](./exponential_ko.md), [prestige](./prestige_ko.md), [multi-currency](./multi-currency_ko.md), [production-chain](./production-chain_ko.md).
+모델별 문서: [exponential](./exponential_ko.md), [prestige](./prestige_ko.md), [multi-currency](./multi-currency_ko.md), [production-chain](./production-chain_ko.md), [stage-combat](./stage-combat_ko.md).
 
 ## 공통 규칙
 
