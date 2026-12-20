@@ -158,6 +158,16 @@ describe("SKU schedule boundaries", () => {
     expect(project(0.3, 0.1)).toBe(20);
   });
 
+  it("keeps fractional period ends exclusive without erasing tiny purchase intervals", () => {
+    const catalog = {
+      skus: [{ id: "sku", price: 1, cooldownDays: 0.1, capPerPeriod: { periodDays: 0.3, maxPurchases: 2 } }],
+      segments: [{ id: "payer", shareOfPayers: 1, purchases: [{ skuId: "sku", count: 100 }] }],
+    };
+    expect(evaluateSkuCatalog(catalog, 3.7).blendedPayerArppu).toBe(25);
+    expect(evaluateSkuCatalog(catalog, 3.700000000000001).blendedPayerArppu).toBe(26);
+    expect(evaluateSkuCatalog(catalog, 1e-8).blendedPayerArppu).toBe(1);
+  });
+
   it("cannot bypass a lifetime cap by repeating the rule in a segment", () => {
     const rule = { skuId: "pass", count: 1 };
     expect(() => evaluateSkuCatalog({

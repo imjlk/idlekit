@@ -1,4 +1,6 @@
+import { constraintsWithAnchor, decidePrestigeCooldown } from "../constraints";
 import { runScenario } from "../simulator";
+import { canSettleCost, exactAmountSign } from "../step";
 import { assertHorizonReached, type CompiledScenario } from "../types";
 
 export type PrestigeCycleObjective = "netWorthPerHour" | "pointsPerHour";
@@ -72,14 +74,18 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
   }
 
   for (const interval of intervals) {
+    let lastResetT: number | undefined;
     const run = runScenario({
       ...args.scenario,
       run: {
         ...args.scenario.run,
         durationSec: interval,
         trace: undefined,
-        // A committed prestige can change only the multiplier. Record that fact even without a trace.
-        observation: { ...args.scenario.run.observation, enabled: true },
+        // The simulator reports actual commits independently of observer and milestone settings.
+        onPrestigeReset(t) {
+          lastResetT = t;
+          args.scenario.run.onPrestigeReset?.(t);
+        },
       },
     });
     // Rates divide by the interval, so a budget stop cannot stand for it.
@@ -95,17 +101,34 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
     // reward only when that action could commit it.
     const E = args.scenario.ctx.E;
     const committed = E.sub(run.end.prestige.points, run.start.prestige.points);
-    const resetActions = args.scenario.model.actions(args.scenario.ctx, run.end).filter((action) => action.kind === "prestige");
-    const canReset = resetActions.some((action) => action.canApply(args.scenario.ctx, run.end));
-    const resettable = resetActions.length === 0 || canReset;
-    const pending = (resettable ? args.scenario.model.prestige?.pointsFrom(args.scenario.ctx, run.end) : undefined) ?? E.zero();
+    const constraints = lastResetT === undefined
+      ? args.scenario.constraints
+      : constraintsWithAnchor(args.scenario.constraints, lastResetT);
+    const ctx = constraints ? { ...args.scenario.ctx, constraints } : args.scenario.ctx;
+    const resetActions = args.scenario.model.actions(ctx, run.end).filter((action) => action.kind === "prestige");
+    const ready = (constraints?.maxActionsPerStep ?? 1) >= 1 && decidePrestigeCooldown({
+      nowT: run.end.t,
+      minIntervalSec: constraints?.minPrestigeIntervalSec,
+      lastResetT: constraints?.lastPrestigeResetT,
+    }).allowed;
+    // Preview the same single-action gates as applyDecisions, without calling apply on the model.
+    const canReset = ready && resetActions.some((action) => {
+      if (!action.canApply(ctx, run.end)) return false;
+      const cost = action.cost(ctx, run.end);
+      if (!cost) return true;
+      const wallet = run.end.wallet.money;
+      return cost.unit.code === wallet.unit.code && E.isFinite(cost.amount) &&
+        (exactAmountSign(E, cost.amount) ?? -1) >= 0 && canSettleCost(E, wallet.amount, cost.amount);
+    });
+    const resettable = ready && (resetActions.length === 0 || canReset);
+    const pending = (resettable ? args.scenario.model.prestige?.pointsFrom(ctx, run.end) : undefined) ?? E.zero();
     const gainedPoints = E.isFinite(pending) && E.cmp(pending, E.zero()) > 0 ? E.add(committed, pending) : committed;
     const pointsPerHour =
       args.scenario.ctx.E.toNumber(gainedPoints) / Math.max(1 / 3600, interval / 3600);
 
     const hasReset =
       canReset ||
-      run.observation?.firstPrestigeT !== undefined ||
+      lastResetT !== undefined ||
       run.end.prestige.count > run.start.prestige.count ||
       (E.isFinite(gainedPoints) && E.cmp(gainedPoints, E.zero()) > 0);
 
