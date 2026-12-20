@@ -1,3 +1,4 @@
+import type { SkuCatalogReport } from "@idlekit/core";
 import type { LtvRow } from "../commands/ltv";
 
 function cell(value: unknown): string {
@@ -43,6 +44,7 @@ export function renderLtvMarkdown(args: Readonly<{
   assumptionsWarning: string | null;
   cpi: number;
   insight: string;
+  skuCatalog?: SkuCatalogReport;
 }>): string {
   const lines = [
     "# LTV Report",
@@ -71,6 +73,45 @@ export function renderLtvMarkdown(args: Readonly<{
       "",
     ].join(" | ").trim()),
   ];
+  if (args.skuCatalog) {
+    const cat = args.skuCatalog;
+    lines.push(
+      "",
+      `## SKU Catalog (Bottom-up LTV, ${cell(cat.horizonDays)}d, ${cell(cat.currency)})`,
+      "",
+      `- Blended payer ARPPU: ${money(cat.blendedPayerArppu)} ${cell(cat.currency)}`,
+      "",
+      "| Segment | Share of payers | Cumulative spend | ARPPU |",
+      "| --- | --- | --- | --- |",
+      ...cat.segments.map((seg) =>
+        ["", cell(seg.label ?? seg.id), money(seg.shareOfPayers), money(seg.cumulativeSpend), money(seg.arppu), ""]
+          .join(" | ")
+          .trim(),
+      ),
+    );
+    if (cat.gachaExpected.length > 0) {
+      lines.push(
+        "",
+        "### Gacha Expected Cost (Exact Pity DP)",
+        "",
+        "| Banner | Expected pulls (1 copy) | Breakthrough copies | Expected total cost | Worst-case total cost |",
+        "| --- | --- | --- | --- | --- |",
+        ...cat.gachaExpected.map((g) =>
+          [
+            "",
+            cell(g.label ?? g.id),
+            money(g.expectedPullsSingle),
+            cell(g.breakthroughCopies),
+            money(g.expectedCostTotal),
+            money(g.worstCaseCostTotal),
+            "",
+          ]
+            .join(" | ")
+            .trim(),
+        ),
+      );
+    }
+  }
   if (args.assumptionsWarning) lines.push("", "## Assumptions", "", `- ${args.assumptionsWarning}`);
   lines.push("", "Run with `--format json` for the full horizon rows, monetization config, and quantiles.");
   return `${lines.join("\n")}\n`;

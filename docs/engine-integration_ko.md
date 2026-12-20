@@ -64,6 +64,14 @@ var income := economy.income_at(owned, prestige_multiplier)
 
 JSON 출력은 `JsonUtility`가 [examples/engine-integration/unity](../examples/engine-integration/unity/IdlekitEconomy.cs)의 `IdlekitEconomy` ScriptableObject에 바로 매핑하는 camelCase 필드를 쓴다. 각 amount에는 `double` 필드가 있고, 정밀도가 중요한 곳에는 텍스트 필드(`text`, `baseText`, `costText`)가 함께 있다. `JsonUtility`는 자유 형식 객체를 읽지 못하므로 `initialVarsJson`은 모든 내보내기에서 `initial.vars`를 JSON 텍스트로 담는다. 에디터 메뉴 `Assets/idlekit/Import Economy JSON`이 에셋을 만든다. CSV 출력은 스프레드시트형 임포터용 테이블 하나다: `level,cost,totalCost,incomePerSec` 또는 `key,type,role,value`.
 
+### TypeScript
+
+`--target ts`는 `EngineParamsV1` 객체를 `as const`로 내보내는 독립 TypeScript 모듈을 생성한다(기본 상수명 `IDLEKIT_ENGINE_PARAMS`, `--ts-name`으로 변경 가능). `--tables <file.json>`을 함께 전달하면 게임 커스텀 디자인 테이블 JSON도 `<ConstName>_TABLES`와 추론된 readonly 타입으로 함께 내보낸다.
+
+```bash
+idk export engine scenario.json --target ts --tables design-tables.json --ts-name GAME_ECONOMY --out game-economy.ts
+```
+
 ## Import
 
 `idk import scenario`는 CSV, JSON, YAML 테이블을 읽어 `ScenarioV1`을 쓴다. 쓰기 전에 `idk validate`와 같은 레지스트리로 결과를 검증한다. `--out`이 없으면 stdout에는 시나리오 JSON만 나가고 경고는 stderr로 간다. `--out`이 있으면 완료 메시지와 피팅 요약은 stdout, 경고는 stderr로 간다.

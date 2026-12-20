@@ -37,6 +37,7 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
   objective: PrestigeCycleObjective;
 }): Readonly<{ best: PrestigeCycleRow; rows: PrestigeCycleRow[]; warnings: readonly string[] }> {
   const rows: PrestigeCycleRow[] = [];
+  const rowHasReset: boolean[] = [];
   const { fromSec, toSec, stepSec } = args.scan;
   // `interval += stepSec` never ends for a step <= 0, or once the step is below an ulp of the interval.
   if (
@@ -99,6 +100,10 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
     const pointsPerHour =
       args.scenario.ctx.E.toNumber(gainedPoints) / Math.max(1 / 3600, interval / 3600);
 
+    const hasReset =
+      run.end.prestige.count > run.start.prestige.count ||
+      (E.isFinite(gainedPoints) && E.cmp(gainedPoints, E.zero()) > 0);
+
     rows.push({
       intervalSec: interval,
       cycles: args.cycles,
@@ -107,15 +112,21 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
       breakEvenSec: Math.min(interval, args.horizonSec),
       stability: args.cycles >= 5 ? "stable" : "drifting",
     });
+    rowHasReset.push(hasReset);
   }
 
   if (rows.length === 0) {
     throw new Error("No rows generated for prestige cycle analysis");
   }
 
+  // Prefer intervals that actually commit or unlock at least one prestige reset so a 0-reset interval
+  // (for example interval < minRunSec) cannot silently win as the optimal prestige cycle.
+  const resettingRows = rows.filter((_, index) => rowHasReset[index]);
+  const candidates = resettingRows.length > 0 ? resettingRows : rows;
+
   // A NaN or overflowed rate cannot rank. NaN never compares greater, so it would keep the first row.
   let best: PrestigeCycleRow | undefined;
-  for (const row of rows) {
+  for (const row of candidates) {
     const value = metric(row, args.objective);
     if (!Number.isFinite(value)) continue;
     if (best === undefined || value > metric(best, args.objective)) {
