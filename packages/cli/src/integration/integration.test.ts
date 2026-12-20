@@ -409,6 +409,18 @@ describe("engine integration fidelity", () => {
     expect(JSON.parse(JSON.parse(emitUnityJson(doc())).initialVarsJson)).toEqual({ producers: 1, nested: { a: 1 } });
   });
 
+  it("validates module bindings and preserves table values", () => {
+    for (const name of ["class", "await", "arguments", "eval", "enum", "interface"]) {
+      expect(() => emitTypeScriptModule(doc(), { constName: name })).toThrow("Invalid TypeScript identifier");
+    }
+    expect(() => emitTypeScriptModule(doc(), { tables: { cap: Number.POSITIVE_INFINITY } })).toThrow("finite numbers");
+    expect(emitTypeScriptModule(doc(), { tables: null })).toContain("_TABLES = null;");
+    const value = Object.fromEntries([["__proto__", 42]]);
+    expect(emitTypeScriptModule(doc(), { tables: value })).toContain('["__proto__"]: 42');
+    const source = { ...doc().source, scenarioId: "season\u2028one\u2029two" };
+    expect(emitTypeScriptModule({ ...doc(), source }).split("\n")[1]).toContain("season one two");
+  });
+
   it("emits a strict TypeScript module with byte-equal tables for --target ts", async () => {
     expect(supportedFileFormats("ts")).toEqual(["ts"]);
     const tables = {

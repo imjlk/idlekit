@@ -106,8 +106,17 @@ export const skuCatalogV1Schema = z
       segIds.add(seg.id);
       shareSum += seg.shareOfPayers;
 
+      const purchased = new Set<string>();
       for (let j = 0; j < seg.purchases.length; j += 1) {
         const skuId = seg.purchases[j]!.skuId;
+        if (purchased.has(skuId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["segments", i, "purchases", j, "skuId"],
+            message: `duplicate purchase rule for SKU ${skuId} in segment ${seg.id}`,
+          });
+        }
+        purchased.add(skuId);
         if (!skuIds.has(skuId)) {
           ctx.addIssue({
             code: "custom",
@@ -215,6 +224,7 @@ export function evaluateGachaPity(rawBanner: GachaBannerInput): GachaExpectedRep
   const step =
     banner.softPityStep ?? (rampLength > 0 ? (1 - banner.baseRate) / (rampLength + 1) : 0);
 
+  let guaranteedPull = banner.hardPity;
   let survival = 1;
   let expectedPullsSingle = 0;
   let expectedPullsSqSingle = 0;
@@ -229,6 +239,10 @@ export function evaluateGachaPity(rawBanner: GachaBannerInput): GachaExpectedRep
     const hitProb = survival * p;
     expectedPullsSingle += k * hitProb;
     expectedPullsSqSingle += k * k * hitProb;
+    if (p === 1) {
+      guaranteedPull = k;
+      break;
+    }
     survival *= 1 - p;
   }
 
@@ -237,7 +251,7 @@ export function evaluateGachaPity(rawBanner: GachaBannerInput): GachaExpectedRep
   const expectedPullsTotal = expectedPullsSingle * banner.breakthroughCopies;
   const expectedCostSingle = expectedPullsSingle * banner.costPerPull;
   const expectedCostTotal = expectedPullsTotal * banner.costPerPull;
-  const worstCaseCostTotal = banner.hardPity * banner.breakthroughCopies * banner.costPerPull;
+  const worstCaseCostTotal = guaranteedPull * banner.breakthroughCopies * banner.costPerPull;
 
   return {
     id: banner.id,
@@ -263,25 +277,32 @@ function effectivePurchasesForRule(sku: SkuItem, rule: SegmentPurchaseRule, hori
   if (horizonDays <= effectiveStart) return 0;
   const activeWindow = horizonDays - effectiveStart;
 
-  let desired: number;
-  if (rule.cadenceDays !== undefined) {
-    const byCadence = Math.ceil(activeWindow / rule.cadenceDays);
-    desired = rule.count !== undefined ? Math.min(byCadence, rule.count) : byCadence;
-  } else {
-    desired = rule.count ?? 0;
+  // The first purchase is at effectiveStart. The end of each window is exclusive.
+  const gap = Math.max(rule.cadenceDays ?? 0, sku.cooldownDays ?? 0);
+  const cap = sku.capPerPeriod;
+  const limit = rule.count ?? Number.POSITIVE_INFINITY;
+  const slots = (days: number) => {
+    if (days <= 0) return 0;
+    if (gap === 0) return limit;
+    const n = days / gap;
+    const nearest = Math.round(n);
+    return nearest > 0 && Math.abs(n - nearest) <= Number.EPSILON * n * 4 ? nearest : Math.ceil(n);
+  };
+
+  let purchases = Math.min(limit, slots(activeWindow));
+  if (cap && cap.periodDays === undefined) {
+    purchases = Math.min(purchases, cap.maxPurchases);
+  } else if (cap?.periodDays !== undefined && cap.maxPurchases * gap < cap.periodDays) {
+    // When the cap binds, the next period always starts after the previous cooldown.
+    // Otherwise a regular gap already respects the cap, including across boundaries.
+    const periods = activeWindow / cap.periodDays;
+    const full = Math.floor(periods);
+    const remainder = periods - full <= Number.EPSILON * periods * 4 ? 0 : activeWindow - full * cap.periodDays;
+    const available = full * cap.maxPurchases + Math.min(cap.maxPurchases, slots(remainder));
+    purchases = Math.min(purchases, available);
   }
-
-  const maxByCooldown =
-    sku.cooldownDays !== undefined ? Math.ceil(activeWindow / sku.cooldownDays) : Number.POSITIVE_INFINITY;
-
-  const maxByCap =
-    sku.capPerPeriod !== undefined
-      ? sku.capPerPeriod.periodDays !== undefined
-        ? Math.ceil(activeWindow / sku.capPerPeriod.periodDays) * sku.capPerPeriod.maxPurchases
-        : sku.capPerPeriod.maxPurchases
-      : Number.POSITIVE_INFINITY;
-
-  return Math.max(0, Math.floor(Math.min(desired, maxByCooldown, maxByCap)));
+  if (!Number.isSafeInteger(purchases)) throw new RangeError(`Unsafe purchase count for SKU ${sku.id}`);
+  return purchases;
 }
 
 /**

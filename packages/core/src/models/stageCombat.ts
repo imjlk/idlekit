@@ -59,11 +59,12 @@ const stageCombatSectorSchema = z
         message: `onBossFail.toWave (${sector.onBossFail.toWave}) must be <= wavesPerSector (${sector.wavesPerSector})`,
       });
     }
-    if (sector.boss.wave > 1 && sector.onBossFail.toWave >= sector.boss.wave) {
+    const lastRewindWave = Math.max(1, sector.boss.wave - 1);
+    if (sector.onBossFail.toWave > lastRewindWave) {
       ctx.addIssue({
         code: "custom",
         path: ["onBossFail", "toWave"],
-        message: `onBossFail.toWave (${sector.onBossFail.toWave}) must be < boss.wave (${sector.boss.wave})`,
+        message: `onBossFail.toWave (${sector.onBossFail.toWave}) must be <= ${lastRewindWave}`,
       });
     }
   });
@@ -119,7 +120,7 @@ export function parseStageCombatParams(raw: unknown): StageCombatParams {
 
 /** 0-based wave index across all sectors. */
 export function stageCombatGlobalWaveIndex(sector: number, wave: number, wavesPerSector: number): number {
-  return Math.max(0, (Math.max(1, sector) - 1) * wavesPerSector + (Math.max(1, wave) - 1));
+  return safeCount((Math.max(1, sector) - 1) * wavesPerSector + (Math.max(1, wave) - 1));
 }
 
 /** Effective DPS at `level` under `params` and `prestigeMultiplier`. */
@@ -155,10 +156,23 @@ export function stageCombatWaveReward<N>(
 
 const EPS = 1e-12;
 const MAX_TRANSITIONS_PER_STEP = 10_000;
+const MAX_SECTORS_PER_STEP = 100_000;
+
+function safeCount(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError("stage-combat progression exceeds the safe integer range");
+  }
+  return value;
+}
+
+// Only compare like-sized times with a tolerance. A tiny, positive duration must still consume time.
+function fits(duration: number, available: number): boolean {
+  return duration <= available || duration - available <= Math.min(EPS, available * 1e-8);
+}
 
 function positiveIntOr(value: unknown, fallback: number): number {
   const n = Number(value);
-  return Number.isInteger(n) && n >= 1 ? n : fallback;
+  return Number.isInteger(n) && n >= 1 ? safeCount(n) : fallback;
 }
 
 function nonNegativeNumberOr(value: unknown, fallback: number): number {
@@ -204,14 +218,19 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
           : undefined;
 
       const dps = stageCombatDps(E, p, level, state.prestige.multiplier);
-      const dpsPositive = E.cmp(dps, E.zero()) > 0;
+      const dpsPositive = E.absLog10(dps) !== Number.NEGATIVE_INFINITY;
+      const startSector = sector;
+      const flat = p.sector.enemyHpGrowth === 1 && p.sector.rewardGrowth === 1 && p.sector.boss.hpMultiplier === 1;
 
       let remainingDt = dt;
       let rewardEarned = E.zero();
       let transitions = 0;
 
       const enterWave = (nextSector: number, nextWave: number) => {
-        sector = nextSector;
+        sector = safeCount(nextSector);
+        if (sector - startSector > MAX_SECTORS_PER_STEP) {
+          throw new RangeError("stage-combat produced too many sector milestones in one step. Reduce stepSec.");
+        }
         wave = nextWave;
         hpRemaining = stageCombatWaveHp(E, p, sector, wave);
         bossTimer = wave === p.sector.boss.wave ? p.sector.boss.timerSec : undefined;
@@ -224,25 +243,28 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
           STAGE_COMBAT_MODEL_ID,
           "sector.rewardTotal",
         );
-        wavesCleared += 1;
+        wavesCleared = safeCount(wavesCleared + 1);
         if (wave >= p.sector.wavesPerSector) {
-          sectorsCleared += 1;
+          sectorsCleared = safeCount(sectorsCleared + 1);
           enterWave(sector + 1, 1);
         } else {
           enterWave(sector, wave + 1);
         }
       };
 
-      while (remainingDt > EPS && transitions < MAX_TRANSITIONS_PER_STEP) {
+      while (remainingDt > 0) {
+        if (transitions >= MAX_TRANSITIONS_PER_STEP) {
+          throw new RangeError("stage-combat cannot finish this step within the transition limit. Reduce stepSec.");
+        }
         const isBoss = wave === p.sector.boss.wave;
         const activeBossTimer = isBoss ? (bossTimer ?? p.sector.boss.timerSec) : undefined;
 
         if (!dpsPositive) {
           if (isBoss && activeBossTimer !== undefined) {
-            if (activeBossTimer <= remainingDt + EPS) {
+            if (fits(activeBossTimer, remainingDt)) {
               remainingDt = Math.max(0, remainingDt - activeBossTimer);
-              bossFails += 1;
-              rewinds += 1;
+              bossFails = safeCount(bossFails + 1);
+              rewinds = safeCount(rewinds + 1);
               enterWave(sector, p.sector.onBossFail.toWave);
               transitions += 1;
               continue;
@@ -253,32 +275,49 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
           break;
         }
 
-        const timeToKillRaw = E.cmp(hpRemaining, E.zero()) <= 0 ? 0 : E.toNumber(E.divN(hpRemaining, dps));
+        const timeToKillRaw = E.absLog10(hpRemaining) === Number.NEGATIVE_INFINITY ? 0 : E.toNumber(E.divN(hpRemaining, dps));
         const timeToKill = Number.isFinite(timeToKillRaw) && timeToKillRaw >= 0 ? timeToKillRaw : Number.POSITIVE_INFINITY;
 
+        // Batch only fresh, identical sectors. Never skip a partially damaged enemy or a running boss timer.
+        if (flat && transitions > 0 && wave === 1 && timeToKill > 0 && timeToKill <= p.sector.boss.timerSec) {
+          const sectorTime = timeToKill * p.sector.wavesPerSector;
+          const whole = Math.floor(remainingDt / sectorTime);
+          if (whole > 0) {
+            const clears = safeCount(whole * p.sector.wavesPerSector);
+            const reward = stageCombatWaveReward(E, p, sector, wave, state.prestige.multiplier);
+            rewardEarned = finiteAmount(E, E.add(rewardEarned, E.mul(reward, clears)), STAGE_COMBAT_MODEL_ID, "sector.rewardTotal");
+            wavesCleared = safeCount(wavesCleared + clears);
+            sectorsCleared = safeCount(sectorsCleared + whole);
+            enterWave(sector + whole, 1);
+            remainingDt = Math.max(0, remainingDt - whole * sectorTime);
+            transitions += 1;
+            continue;
+          }
+        }
+
         if (isBoss && activeBossTimer !== undefined) {
-          if (timeToKill <= activeBossTimer + EPS && timeToKill <= remainingDt + EPS) {
+          if (fits(timeToKill, activeBossTimer) && fits(timeToKill, remainingDt)) {
             remainingDt = Math.max(0, remainingDt - timeToKill);
             advanceAfterClear();
             transitions += 1;
             continue;
           }
-          if (activeBossTimer <= remainingDt + EPS && activeBossTimer < timeToKill) {
+          if (fits(activeBossTimer, remainingDt) && activeBossTimer < timeToKill) {
             remainingDt = Math.max(0, remainingDt - activeBossTimer);
-            bossFails += 1;
-            rewinds += 1;
+            bossFails = safeCount(bossFails + 1);
+            rewinds = safeCount(rewinds + 1);
             enterWave(sector, p.sector.onBossFail.toWave);
             transitions += 1;
             continue;
           }
           const dmg = E.mul(dps, remainingDt);
-          hpRemaining = E.cmp(hpRemaining, dmg) > 0 ? E.sub(hpRemaining, dmg) : E.zero();
+          hpRemaining = E.sub(hpRemaining, dmg);
           bossTimer = Math.max(0, activeBossTimer - remainingDt);
           remainingDt = 0;
           break;
         }
 
-        if (timeToKill <= remainingDt + EPS) {
+        if (fits(timeToKill, remainingDt)) {
           remainingDt = Math.max(0, remainingDt - timeToKill);
           advanceAfterClear();
           transitions += 1;
@@ -286,16 +325,19 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
         }
 
         const dmg = E.mul(dps, remainingDt);
-        hpRemaining = E.cmp(hpRemaining, dmg) > 0 ? E.sub(hpRemaining, dmg) : E.zero();
+        hpRemaining = E.sub(hpRemaining, dmg);
         remainingDt = 0;
         break;
       }
 
       const nextMoney =
-        E.cmp(rewardEarned, E.zero()) > 0
+        E.absLog10(rewardEarned) !== Number.NEGATIVE_INFINITY
           ? finiteAmount(E, E.add(state.wallet.money.amount, rewardEarned), STAGE_COMBAT_MODEL_ID, "wallet")
           : state.wallet.money.amount;
-      const nextMax = maxAmount(E, state.maxMoneyEver.amount, nextMoney);
+      const previousMax = state.maxMoneyEver.amount;
+      const nextMax = E.cmp(previousMax, nextMoney) === 0 && E.absLog10(nextMoney) > E.absLog10(previousMax)
+        ? nextMoney
+        : maxAmount(E, previousMax, nextMoney);
 
       const nextVars: StageCombatVars = {
         ...rawVars,
@@ -337,6 +379,9 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
       const out = core.milestones(ctx, prev, next);
       const prevSector = positiveIntOr((prev.vars as StageCombatVars | undefined)?.sector, 1);
       const nextSector = positiveIntOr((next.vars as StageCombatVars | undefined)?.sector, 1);
+      if (nextSector - prevSector > MAX_SECTORS_PER_STEP) {
+        throw new RangeError("stage-combat produced too many sector milestones in one step. Reduce stepSec.");
+      }
       if (nextSector > prevSector) {
         for (let s = prevSector + 1; s <= nextSector; s += 1) {
           out.push(`${STAGE_COMBAT_MODEL_ID}.sector-${s}`);

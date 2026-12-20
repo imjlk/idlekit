@@ -78,6 +78,8 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
         ...args.scenario.run,
         durationSec: interval,
         trace: undefined,
+        // A committed prestige can change only the multiplier. Record that fact even without a trace.
+        observation: { ...args.scenario.run.observation, enabled: true },
       },
     });
     // Rates divide by the interval, so a budget stop cannot stand for it.
@@ -94,13 +96,16 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
     const E = args.scenario.ctx.E;
     const committed = E.sub(run.end.prestige.points, run.start.prestige.points);
     const resetActions = args.scenario.model.actions(args.scenario.ctx, run.end).filter((action) => action.kind === "prestige");
-    const resettable = resetActions.length === 0 || resetActions.some((action) => action.canApply(args.scenario.ctx, run.end));
+    const canReset = resetActions.some((action) => action.canApply(args.scenario.ctx, run.end));
+    const resettable = resetActions.length === 0 || canReset;
     const pending = (resettable ? args.scenario.model.prestige?.pointsFrom(args.scenario.ctx, run.end) : undefined) ?? E.zero();
     const gainedPoints = E.isFinite(pending) && E.cmp(pending, E.zero()) > 0 ? E.add(committed, pending) : committed;
     const pointsPerHour =
       args.scenario.ctx.E.toNumber(gainedPoints) / Math.max(1 / 3600, interval / 3600);
 
     const hasReset =
+      canReset ||
+      run.observation?.firstPrestigeT !== undefined ||
       run.end.prestige.count > run.start.prestige.count ||
       (E.isFinite(gainedPoints) && E.cmp(gainedPoints, E.zero()) > 0);
 

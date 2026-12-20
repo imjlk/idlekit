@@ -173,4 +173,58 @@ describe("stage-combat built-in model", () => {
     expect(stageCombatDps(E, parsed, 2, 1.5)).toBeCloseTo(20 * 1.1 * 1.1 * 2 * 1.5, 6);
     expect(stageCombatWaveHp(E, parsed, 1, 5)).toBeCloseTo(100 * Math.pow(1.2, 4) * 4, 6);
   });
+
+  function flatRun(durationSec: number, stepSec: number, params: StageCombatParamsInput = {}, vars: StageCombatVars = {}) {
+    const scenario = makeScenario({
+      economy: { idleIncome: "0", baseIncome: "0", costBase: "1000000000", costGrowth: 1.2 },
+      dps: { base: "4", perLevelGrowth: 1 },
+      ...params,
+      sector: {
+        enemyHpBase: "1", enemyHpGrowth: 1, rewardBase: "1", rewardGrowth: 1,
+        boss: { hpMultiplier: 1 }, ...params.sector,
+      },
+    }, durationSec, vars);
+    const compiled = compileScenario<number, string, StageCombatVars>({
+      E: createNumberEngine(), scenario: { ...scenario, clock: { stepSec, durationSec } }, registry,
+    });
+    return runScenario(compiled).end;
+  }
+
+  it("preserves combat time, rewards and partial waves past the per-step transition limit", () => {
+    const hour = flatRun(3600, 3600);
+    expect(hour.vars.wavesCleared).toBe(14400);
+    expect(hour.wallet.money.amount).toBe(14400);
+    expect(hour.vars).toEqual(flatRun(3600, 60).vars);
+    for (const n of [9999, 10000, 10001, 32768]) {
+      const end = flatRun(1, 1, { dps: { base: String(n) } });
+      expect(end.vars.wavesCleared).toBe(n);
+      expect(end.wallet.money.amount).toBe(n);
+    }
+    const partial = flatRun(3600, 3600, {}, { enemyHpRemaining: "0.5" });
+    expect(partial.vars.enemyHpRemaining).toBe("0.5");
+    expect(partial.vars.wavesCleared).toBe(14400);
+  });
+
+  it("rejects unprocessed time and unsafe counters instead of returning a partial run", () => {
+    expect(() => flatRun(3600, 3600, { sector: { rewardGrowth: 1.00001 } })).toThrow("transition limit");
+    expect(() => flatRun(1, 1, {}, { sector: Number.MAX_SAFE_INTEGER })).toThrow("safe integer");
+    expect(() => flatRun(1, 1, {}, { wavesCleared: Number.MAX_SAFE_INTEGER })).toThrow("safe integer");
+    expect(() => flatRun(1, 1, { dps: { base: "2000000" } })).toThrow("milestones");
+  });
+
+  it("keeps positive DPS, partial HP and rewards below the comparison tolerance", () => {
+    const end = flatRun(1, 0.5, {
+      dps: { base: "1e-13" }, sector: { enemyHpBase: "1e-13", rewardBase: "1e-13" },
+    });
+    expect(end.vars.wavesCleared).toBe(1);
+    expect(end.wallet.money.amount).toBe(1e-13);
+    expect(end.maxMoneyEver.amount).toBe(1e-13);
+  });
+
+  it("only allows retrying a first-wave boss after a timeout", () => {
+    const sector = { wavesPerSector: 3, boss: { wave: 1, hpMultiplier: 10, timerSec: 1 } };
+    expect(flatRun(2, 1, { sector }).vars.bossFails).toBe(2);
+    const skip = { ...sector, onBossFail: { toWave: 3 } };
+    expect(validateScenarioV1(makeScenario({ sector: skip }, 2), registry).ok).toBe(false);
+  });
 });

@@ -81,6 +81,21 @@ idk verify runtime <scenario> --plugin ./runtime-plugin.ts --allow-plugin true -
 
 `simulate`, `experience`, `compare`, and `experiment` take `--chart-out <file.svg>` and `--chart-data-out <file.json>`; the first three also take `--chart-max-points <n>` (default 512). They write a dependency-free SVG and the `idlekit.chart-data.v1` chart data next to the normal output, which stays unchanged. `experience --format md`, `review evaluate`, `review compare`, and `experiment --format md` include a `## Decision hints` section. In `experience` it comes before `## Next checks`; in `review evaluate` and `experiment` saved-file, balance-check, warning, or artifact sections can follow it. See [Charts and decision hints](./chart-interpretation.md).
 
+## Compare SKU revenue by horizon
+
+Run the [sample catalog](../examples/stage-combat/sku-catalog.json) from the repository root.
+
+```sh
+idk ltv examples/tutorials/01-cafe-baseline.json --horizons 7d,30d,37d --step 3600 --sku-catalog examples/stage-combat/sku-catalog.json --artifact-out sku-run.json --format json
+idk replay verify sku-run.json
+```
+
+The pack costs USD 10. With a 12-day cooldown and two purchases per 30 days, purchases fall on days 0, 12 and 30. Excluding the end of each horizon gives USD 10, 20 and 30 per payer respectively. Use one purchase rule per SKU in each segment. The first period starts when the segment can first purchase the SKU. A cap without a period covers the whole horizon.
+
+JSON includes `horizons[].sku.blendedPayerArppu` and `skuCatalog` for the longest requested horizon, even below one day. CSV adds `skuPayerArppu` and `skuCurrency`. LTV per user keeps the scenario's conversion, retention and revenue assumptions. Adding SKU spend per payer to LTV can double count purchases. Check the currency and replace placeholder assumptions before using the estimates.
+
+The parsed catalog's `contentHash` contributes to the report identity. Moving an identical file keeps the same identity. Changing prices keeps the simulation seed but changes the default run ID. Keep the file at its recorded location for replay.
+
 ## Run configuration flags
 
 `validate` checks the selected model and strategy against the loaded registries, including strategy parameters and factory defaults. It validates schemas without constructing the strategy. Load a custom strategy plugin explicitly with `--plugin` and `--allow-plugin true`. The core `validateScenarioV1(input, modelRegistry?, strategyRegistry?)` API keeps registry checks optional.

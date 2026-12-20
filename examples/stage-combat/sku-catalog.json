@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "currency": "USD",
+  "skus": [
+    {
+      "id": "season-pack",
+      "kind": "pack",
+      "price": 10,
+      "cooldownDays": 12,
+      "capPerPeriod": { "maxPurchases": 2, "periodDays": 30 }
+    }
+  ],
+  "segments": [
+    {
+      "id": "regular",
+      "shareOfPayers": 1,
+      "purchases": [{ "skuId": "season-pack", "count": 10 }]
+    }
+  ],
+  "gacha": [
+    { "id": "guaranteed-second", "baseRate": 0.5, "softPityStart": 2, "softPityStep": 0.5, "hardPity": 10, "costPerPull": 10, "breakthroughCopies": 1 }
+  ]
+}

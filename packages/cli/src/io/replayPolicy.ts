@@ -26,6 +26,7 @@ const REPLAY_POLICIES: Readonly<Record<ReplayCommand, { omitFlags: readonly stri
 const PATH_FLAG_KINDS: Readonly<Record<string, "path" | "csvPath" | "pathEqDigestList">> = {
   plugin: "csvPath",
   "plugin-root": "csvPath",
+  "sku-catalog": "path",
   "plugin-trust-file": "path",
   resume: "path",
   tune: "path",

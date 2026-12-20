@@ -16,7 +16,7 @@ import { seedOption } from "./_shared/seed";
 import { resolveFastMode } from "../lib/fastMode";
 import { loadRegistriesFromFlags, pluginOptions } from "./_shared/plugin";
 import { cliError, scenarioInvalidError, usageError } from "../errors";
-import { buildOutputMeta, deriveDeterministicRunId } from "../io/outputMeta";
+import { buildOutputMeta, deriveDeterministicRunId, hashContent } from "../io/outputMeta";
 import { writeCommandReplayArtifact } from "../io/replayPolicy";
 import { prepareResolvedRun } from "../lib/runConfiguration";
 import { readScenarioFile } from "../io/readScenario";
@@ -192,6 +192,7 @@ export function buildGuardrailKpi(args: {
 }
 
 export type LtvRow = Readonly<{
+  sku?: Readonly<{ currency: string; blendedPayerArppu: number }>;
   horizon: string;
   seconds: number;
   segmentSec: number;
@@ -488,6 +489,19 @@ export function runLtvAnalysis(args: {
   };
 }
 
+async function loadSkuCatalog(path: string) {
+  const file = resolve(path);
+  const text = await readTextFile(file).catch((error) => {
+    throw cliError("CLI_USAGE", `Failed to read --sku-catalog file ${file}: ${error instanceof Error ? error.message : String(error)}`);
+  });
+  try {
+    const catalog = parseSkuCatalogV1(JSON.parse(text));
+    return { catalog, contentHash: hashContent(catalog) };
+  } catch (error) {
+    throw cliError("CLI_USAGE", `Invalid --sku-catalog file ${file}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 export default defineCommand({
   name: "ltv",
   description: "Compute long-horizon LTV snapshots (30m..90d) and uncertainty bands",
@@ -568,9 +582,11 @@ export default defineCommand({
         [{ stage: "ltv", inputs: stageInputs, defaults: ltvStageInputs(valid.scenario, DEFAULT_LTV_HORIZONS) }],
       );
     const prepared = unseeded.withSeed(seed);
-    // Value per worth scales the reported value, not the run, so only the digest reads it.
+    // Price changes identify a different report while keeping the simulation draws paired.
+    const skuInput = flags["sku-catalog"] ? await loadSkuCatalog(flags["sku-catalog"]) : undefined;
     const opened = prepared.open("ltv", `ltv:${seed}`, stageInputs, {
       valuePerWorth: flags["value-per-worth"] ?? null,
+      ...(skuInput ? { skuCatalogHash: skuInput.contentHash } : {}),
     });
     const analysis = runLtvAnalysis({
       scenario: valid.scenario,
@@ -600,24 +616,23 @@ export default defineCommand({
       effectiveEngine: prepared.engine.effectiveId,
       stageScope: { ltv: opened.plan.stage.applies },
     });
-    let skuCatalog: SkuCatalogReport | undefined;
-    if (flags["sku-catalog"]) {
-      const catalogAbs = resolve(flags["sku-catalog"]);
-      const rawCatalogText = await readTextFile(catalogAbs).catch((error) => {
-        throw cliError("CLI_USAGE", `Failed to read --sku-catalog file ${catalogAbs}: ${error instanceof Error ? error.message : String(error)}`);
-      });
-      let parsedJson: unknown;
+    let skuCatalog: (SkuCatalogReport & { contentHash: string }) | undefined;
+    let horizons = analysis.horizons;
+    if (skuInput) {
+      const { catalog, contentHash } = skuInput;
       try {
-        parsedJson = JSON.parse(rawCatalogText);
+        // Parsed horizons are sorted. Pity costs are independent of time, so compute them only once.
+        const longest = analysis.horizons.at(-1)!;
+        const report = evaluateSkuCatalog(catalog, longest.seconds / 86400);
+        skuCatalog = { ...report, contentHash };
+        horizons = analysis.horizons.map((row) => {
+          const { currency, blendedPayerArppu } = row === longest
+            ? report
+            : evaluateSkuCatalog({ ...catalog, gacha: undefined }, row.seconds / 86400);
+          return { ...row, sku: { currency, blendedPayerArppu } };
+        });
       } catch (error) {
-        throw cliError("CLI_USAGE", `Invalid JSON in --sku-catalog file ${catalogAbs}: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      try {
-        const parsedCatalog = parseSkuCatalogV1(parsedJson);
-        const maxHorizonSec = analysis.horizons.reduce((acc, row) => Math.max(acc, row.seconds), 86400);
-        skuCatalog = evaluateSkuCatalog(parsedCatalog, maxHorizonSec / 86400);
-      } catch (error) {
-        throw cliError("CLI_USAGE", `Invalid --sku-catalog schema: ${error instanceof Error ? error.message : String(error)}`);
+        throw cliError("CLI_USAGE", `Cannot evaluate --sku-catalog: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
@@ -625,7 +640,7 @@ export default defineCommand({
       scenario: scenarioPath,
       run: analysis.run,
       monetization: analysis.monetization,
-      horizons: analysis.horizons,
+      horizons,
       summary: analysis.summary,
       insights: analysis.insights,
       ...(skuCatalog ? { skuCatalog } : {}),
@@ -637,13 +652,13 @@ export default defineCommand({
             scenario: scenarioPath,
             unitCode: valid.scenario.unit.code,
             run: analysis.run,
-            horizons: analysis.horizons,
+            horizons,
             assumptionsWarning: analysis.monetization.assumptions.warning,
             cpi: analysis.monetization.config.acquisition.cpi,
             insight: analysis.insights.summary,
             ...(skuCatalog ? { skuCatalog } : {}),
           })
-        : ltvCsvRows(analysis.horizons);
+        : ltvCsvRows(horizons);
 
     if (flags["artifact-out"]) {
       const scenarioAbs = resolve(process.cwd(), scenarioPath);

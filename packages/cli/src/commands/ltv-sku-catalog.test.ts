@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
-import { join, resolve } from "path";
+import { join, relative, resolve } from "path";
 import { selfCliCommand } from "../runtime/selfCli";
 
 const CLI_ENTRY = resolve(import.meta.dir, "../main.ts");
@@ -22,6 +22,45 @@ function runIdk(args: readonly string[]) {
 }
 
 describe("idk ltv --sku-catalog", () => {
+  it("replays relative input paths, hashes catalog contents and reports sub-day horizons", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "idlekit-sku-replay-"));
+    try {
+      const file = join(dir, "prices.json");
+      const artifact = join(dir, "replay.json");
+      const write = (price: number) => writeFile(file, JSON.stringify({
+        skus: [{ id: "pass", price, cooldownDays: 0.25 }],
+        segments: [{ id: "all", shareOfPayers: 1, purchases: [{ skuId: "pass", count: 10 }] }],
+      }));
+      const args = ["ltv", SCENARIO, "--horizons", "12h,1h", "--step", "3600", "--sku-catalog"];
+      await write(10);
+      const relativeFile = relative(resolve(import.meta.dir, "../../../.."), file);
+      const first = runIdk([...args, relativeFile, "--artifact-out", artifact, "--format", "json"]);
+      expect(first.exitCode).toBe(0);
+      const report = JSON.parse(first.stdout);
+      expect(report.skuCatalog.horizonDays).toBe(0.5);
+      expect(report.horizons.map((row: { sku: { blendedPayerArppu: number } }) => row.sku.blendedPayerArppu)).toEqual([10, 20]);
+      expect(report.skuCatalog.contentHash).toMatch(/^[a-f0-9]{64}$/);
+      const verified = runIdk(["replay", "verify", artifact]);
+      expect(verified.exitCode).toBe(0);
+      expect(JSON.parse(verified.stdout).ok).toBe(true);
+      const absolute = JSON.parse(runIdk([...args, file, "--format", "json"]).stdout);
+      expect(absolute.run.id).toBe(report.run.id);
+      const csv = runIdk([...args, file, "--format", "csv"]);
+      expect(csv.exitCode).toBe(0);
+      expect(csv.stdout).toContain("skuPayerArppu");
+      expect(csv.stdout).toContain("skuCurrency");
+      await write(20);
+      const changed = JSON.parse(runIdk([...args, file, "--format", "json"]).stdout);
+      expect(changed.run.id).not.toBe(report.run.id);
+      expect(changed.skuCatalog.contentHash).not.toBe(report.skuCatalog.contentHash);
+      expect(changed.run.seed).toBe(report.run.seed);
+      expect(changed.horizons[1].monetization).toEqual(report.horizons[1].monetization);
+      expect(runIdk(["replay", "verify", artifact]).exitCode).not.toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 90_000);
+
   it("attaches verified bottom-up skuCatalog report to JSON and Markdown outputs when provided, and omits it otherwise", async () => {
     const dir = await mkdtemp(join(tmpdir(), "idlekit-sku-ltv-"));
     try {
@@ -109,6 +148,7 @@ describe("idk ltv --sku-catalog", () => {
       expect(withFlagMd.stdout).toContain("## SKU Catalog (Bottom-up LTV, 30d, KRW)");
       expect(withFlagMd.stdout).toContain("Blended payer ARPPU");
       expect(withFlagMd.stdout).toContain("core_banner");
+      expect(withFlagMd.stdout).toContain("| 7d | 14800 | KRW |");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
