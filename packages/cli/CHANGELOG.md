@@ -1,5 +1,17 @@
 # @idlekit/cli
 
+## 0.11.0 — 2026-12-20
+
+### Minor changes
+
+- [68cae4e5](https://github.com/imjlk/idlekit/commit/68cae4e55e99a73d0b0bbcf4bfd019f8ca6b98ae) Add built-in `stage-combat` model (deterministic sector/wave progression, boss timer check, and Soft Rewind), bottom-up SKU catalog & exact Markov/DP gacha pity LTV evaluator (`evaluateSkuCatalog`, `evaluateGachaPity`, `idk ltv --sku-catalog`), fix `prestige-cycle` so 0-reset intervals below `minRunSec` do not silently win when valid resetting intervals exist, and add `idk export engine --target ts` with optional `--tables` and `--ts-name`. — Thanks @imjlk!
+
+### Patch changes
+
+- [bb5d0822](https://github.com/imjlk/idlekit/commit/bb5d0822b8910ab213f1a3c7d192f358197ba312) Preserve combat progress across long steps, enforce SKU cooldowns and purchase caps together, and rank eligible prestige resets. Report payer revenue per horizon, verify catalog replay paths and prevent invalid TypeScript exports. — Thanks @imjlk!
+- [2d955d4a](https://github.com/imjlk/idlekit/commit/2d955d4aa6c44422ff584e24bc894b0da977d9c3) Build with ttsc 0.41.2 and TypeScript 7.1.2. Update the typia runtime and regenerate contract metadata with typia 15.7.0. — Thanks @imjlk!
+- Updated dependencies: @idlekit/core@0.11.0
+
 ## 0.10.0 — 2026-12-12
 
 ### Minor changes
