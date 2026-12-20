@@ -66,6 +66,8 @@ JSON 출력은 `JsonUtility`가 [examples/engine-integration/unity](../examples/
 
 ### TypeScript
 
+`--ts-name`에는 모듈에서 상수 선언에 쓸 수 있는 이름을 지정한다. 예약어나 유한 범위를 벗어나는 표의 숫자는 입력 오류로 처리한다. 최상위 값이 `null`인 표는 `as const`를 붙이지 않고 내보낸다.
+
 `--target ts`는 `EngineParamsV1` 객체를 `as const`로 내보내는 독립 TypeScript 모듈을 생성한다(기본 상수명 `IDLEKIT_ENGINE_PARAMS`, `--ts-name`으로 변경 가능). `--tables <file.json>`을 함께 전달하면 게임 커스텀 디자인 테이블 JSON도 `<ConstName>_TABLES`와 추론된 readonly 타입으로 함께 내보낸다.
 
 ```bash

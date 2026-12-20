@@ -23,3 +23,16 @@ params 스키마: [stage-combat.params.v1.schema.json](../schemas/models/stage-c
 - `level`, `sector`, `wave`, `enemyHpRemaining`, `bossTimerRemaining`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`.
 
 Node.js and browser runtimes are not part of the v1 compatibility contract.
+
+## 긴 계산 간격 검증
+
+저장소 루트에서 [한 시간 전투 예제](../../examples/stage-combat/hour.json)를 실행한다.
+
+```sh
+idk simulate examples/stage-combat/hour.json --format json
+idk simulate examples/stage-combat/hour.json --step 60 --format json
+```
+
+두 실행 모두 `endMoney`가 `"14400"`이다. 적의 체력과 보상은 각각 1이고 초당 피해량은 4다. 조건이 같은 섹터는 한꺼번에 계산한다. 한 단계에 개별 전환이 10,000회 또는 섹터 마일스톤이 100,000개를 넘으면 `--step`을 줄인다. 미처리 시간이 남거나 카운터가 안전한 정수 범위를 벗어나면 계산을 중단하고 오류를 알린다.
+
+보스전 실패 시 이전 웨이브로 돌아간다. 1번 웨이브가 보스일 때는 1번만 다시 시도할 수 있다.

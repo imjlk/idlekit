@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "meta": { "id": "stage-combat-hour", "title": "One hour at four waves per second" },
+  "unit": { "code": "COIN" },
+  "policy": { "mode": "drop" },
+  "model": {
+    "id": "stage-combat",
+    "version": 1,
+    "params": {
+      "economy": { "idleIncome": "0", "baseIncome": "0", "costBase": "1000000000", "costGrowth": 1.2 },
+      "dps": { "base": "4", "perLevelGrowth": 1 },
+      "sector": {
+        "wavesPerSector": 10,
+        "enemyHpBase": "1",
+        "enemyHpGrowth": 1,
+        "rewardBase": "1",
+        "rewardGrowth": 1,
+        "boss": { "wave": 10, "hpMultiplier": 1, "timerSec": 30 }
+      }
+    }
+  },
+  "initial": { "wallet": { "unit": "COIN", "amount": "0" }, "vars": {} },
+  "clock": { "stepSec": 3600, "durationSec": 3600 }
+}

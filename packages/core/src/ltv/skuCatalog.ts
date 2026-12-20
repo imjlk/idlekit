@@ -106,8 +106,17 @@ export const skuCatalogV1Schema = z
       segIds.add(seg.id);
       shareSum += seg.shareOfPayers;
 
+      const purchased = new Set<string>();
       for (let j = 0; j < seg.purchases.length; j += 1) {
         const skuId = seg.purchases[j]!.skuId;
+        if (purchased.has(skuId)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["segments", i, "purchases", j, "skuId"],
+            message: `duplicate purchase rule for SKU ${skuId} in segment ${seg.id}`,
+          });
+        }
+        purchased.add(skuId);
         if (!skuIds.has(skuId)) {
           ctx.addIssue({
             code: "custom",
@@ -215,6 +224,7 @@ export function evaluateGachaPity(rawBanner: GachaBannerInput): GachaExpectedRep
   const step =
     banner.softPityStep ?? (rampLength > 0 ? (1 - banner.baseRate) / (rampLength + 1) : 0);
 
+  let guaranteedPull = banner.hardPity;
   let survival = 1;
   let expectedPullsSingle = 0;
   let expectedPullsSqSingle = 0;
@@ -229,6 +239,10 @@ export function evaluateGachaPity(rawBanner: GachaBannerInput): GachaExpectedRep
     const hitProb = survival * p;
     expectedPullsSingle += k * hitProb;
     expectedPullsSqSingle += k * k * hitProb;
+    if (p === 1) {
+      guaranteedPull = k;
+      break;
+    }
     survival *= 1 - p;
   }
 
@@ -237,7 +251,7 @@ export function evaluateGachaPity(rawBanner: GachaBannerInput): GachaExpectedRep
   const expectedPullsTotal = expectedPullsSingle * banner.breakthroughCopies;
   const expectedCostSingle = expectedPullsSingle * banner.costPerPull;
   const expectedCostTotal = expectedPullsTotal * banner.costPerPull;
-  const worstCaseCostTotal = banner.hardPity * banner.breakthroughCopies * banner.costPerPull;
+  const worstCaseCostTotal = guaranteedPull * banner.breakthroughCopies * banner.costPerPull;
 
   return {
     id: banner.id,
@@ -258,30 +272,48 @@ export function evaluateGachaPity(rawBanner: GachaBannerInput): GachaExpectedRep
   };
 }
 
+// Convert the decimal day values to a common integer unit before subtracting dates.
+// A residual such as 3.7 - 12 * 0.3 must not round past an exclusive 0.1-day boundary.
+function dayUnits(end: number, start: number, gap: number, period: number) {
+  const parts = (value: number) => {
+    const [mantissa, exponent] = value.toString().split("e");
+    const [whole, fraction = ""] = mantissa!.split(".");
+    return { digits: BigInt(whole! + fraction), power: Number(exponent ?? 0) - fraction.length };
+  };
+  const dates = [parts(end), parts(start), parts(gap), parts(period)] as const;
+  const power = Math.min(...dates.map((part) => part.power));
+  const ticks = (part: (typeof dates)[number]) => part.digits * 10n ** BigInt(part.power - power);
+  return [ticks(dates[0]) - ticks(dates[1]), ticks(dates[2]), ticks(dates[3])] as const;
+}
+
 function effectivePurchasesForRule(sku: SkuItem, rule: SegmentPurchaseRule, horizonDays: number): number {
   const effectiveStart = Math.max(sku.availableFromDay, rule.startsAtDay ?? 0);
   if (horizonDays <= effectiveStart) return 0;
-  const activeWindow = horizonDays - effectiveStart;
-
-  let desired: number;
-  if (rule.cadenceDays !== undefined) {
-    const byCadence = Math.ceil(activeWindow / rule.cadenceDays);
-    desired = rule.count !== undefined ? Math.min(byCadence, rule.count) : byCadence;
-  } else {
-    desired = rule.count ?? 0;
+  const cap = sku.capPerPeriod;
+  const [window, gap, period] = dayUnits(
+    horizonDays, effectiveStart, Math.max(rule.cadenceDays ?? 0, sku.cooldownDays ?? 0), cap?.periodDays ?? 0,
+  );
+  const min = (a: bigint, b: bigint) => a < b ? a : b;
+  const slots = (span: bigint) => {
+    if (span === 0n) return 0n;
+    if (gap === 0n) return BigInt(rule.count!);
+    return 1n + (span - 1n) / gap;
+  };
+  let purchases = slots(window);
+  if (rule.count !== undefined) purchases = min(purchases, BigInt(rule.count));
+  if (cap) {
+    const limit = BigInt(cap.maxPurchases);
+    if (period === 0n) {
+      purchases = min(purchases, limit);
+    } else if (limit * gap < period) {
+      // The cap binds, so each period can start after the previous cooldown.
+      // Otherwise the normal spacing already respects the cap across boundaries.
+      const full = window / period;
+      purchases = min(purchases, full * limit + min(limit, slots(window % period)));
+    }
   }
-
-  const maxByCooldown =
-    sku.cooldownDays !== undefined ? Math.ceil(activeWindow / sku.cooldownDays) : Number.POSITIVE_INFINITY;
-
-  const maxByCap =
-    sku.capPerPeriod !== undefined
-      ? sku.capPerPeriod.periodDays !== undefined
-        ? Math.ceil(activeWindow / sku.capPerPeriod.periodDays) * sku.capPerPeriod.maxPurchases
-        : sku.capPerPeriod.maxPurchases
-      : Number.POSITIVE_INFINITY;
-
-  return Math.max(0, Math.floor(Math.min(desired, maxByCooldown, maxByCap)));
+  if (purchases > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError(`Unsafe purchase count for SKU ${sku.id}`);
+  return Number(purchases);
 }
 
 /**

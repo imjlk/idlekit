@@ -66,6 +66,8 @@ The JSON output uses camelCase fields that `JsonUtility` maps onto the `IdlekitE
 
 ### TypeScript
 
+Use a valid module binding for `--ts-name`. Reserved words and non-finite table numbers produce a usage error. A top-level JSON `null` table is emitted as `null` without a const assertion.
+
 `--target ts` emits a self-contained TypeScript module exporting the `EngineParamsV1` object as `as const` (default constant name `IDLEKIT_ENGINE_PARAMS`, overridable with `--ts-name`). Pass `--tables <file.json>` to bundle custom game design tables alongside the economy parameters as `<ConstName>_TABLES` with inferred readonly types.
 
 ```bash

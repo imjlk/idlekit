@@ -199,4 +199,64 @@ describe("analyzePrestigeCycle 0-reset interval exclusion", () => {
     expect(out.best.pointsPerHour).toBe("0");
     expect(out.warnings).toHaveLength(4);
   });
+
+  it("does not rank resets blocked by a cooldown or payment and never applies a preview", () => {
+    const base = makeScenario();
+    const scan = (cost: number, cooldown: number) => analyzePrestigeCycle({
+      scenario: {
+        ...base,
+        constraints: { minPrestigeIntervalSec: cooldown, lastPrestigeResetT: 0 },
+        model: {
+          ...base.model,
+          income: (ctx, s) => ({ unit: ctx.unit, amount: s.t < 540 ? 1 : 0 }),
+          actions: () => [{
+            id: "paid-reset", kind: "prestige",
+            canApply: (_ctx, s) => s.t >= 600,
+            cost: (ctx) => ({ unit: ctx.unit, amount: cost }),
+            apply: () => { throw new Error("preview applied a reset"); },
+          }],
+        },
+      },
+      scan: { fromSec: 540, toSec: 601, stepSec: 61 },
+      horizonSec: 3600, cycles: 10, objective: "netWorthPerHour",
+    }).best.intervalSec;
+    expect(scan(540, 600)).toBe(601);
+    expect(scan(540, 1000)).toBe(540);
+    expect(scan(541, 0)).toBe(540);
+    expect(scan(-1, 0)).toBe(540);
+  });
+
+  it.each([false, true])("ranks an action-only reset with no point signal (commit %s)", (commit) => {
+    const base = makeScenario();
+    const action = {
+      id: "reset",
+      kind: "prestige" as const,
+      canApply: (_ctx: unknown, s: typeof base.initial) => s.t >= 600 && s.prestige.multiplier === 1,
+      cost: () => null,
+      apply: (_ctx: unknown, s: typeof base.initial) => ({ ...s, prestige: { ...s.prestige, multiplier: 2 } }),
+    };
+    const scenario: typeof base = {
+      ...base,
+      model: {
+        ...base.model,
+        income: (ctx, s) => ({ unit: ctx.unit, amount: s.t < 540 ? 100 : 10 }),
+        actions: () => [action],
+      },
+      run: {
+        ...base.run,
+        observation: { enabled: false },
+        observer: { onStep: () => { throw new Error("disabled observer called"); } },
+      },
+      strategy: commit ? {
+        id: "reset-once",
+        decide: (ctx, _model, s) => action.canApply(ctx, s) ? [{ action }] : [],
+      } : undefined,
+    };
+    const out = analyzePrestigeCycle({
+      scenario, scan: { fromSec: 540, toSec: 601, stepSec: 61 },
+      horizonSec: 3600, cycles: 10, objective: "netWorthPerHour",
+    });
+    expect(out.best.intervalSec).toBe(601);
+    expect(out.best.pointsPerHour).toBe("0");
+  });
 });

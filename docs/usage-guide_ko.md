@@ -451,6 +451,21 @@ LTV는 할인하지 않은 누적값이다. H일 구간은 설치일(day 0)을 �
 - `horizons[].guardrails.actionMix`
 - `horizons[].guardrails.growthLog10PerDay`
 
+#### 기간별 SKU 매출 비교
+
+저장소 루트에서 [예제 카탈로그](../examples/stage-combat/sku-catalog.json)를 카페 시나리오와 함께 실행한다.
+
+```sh
+idk ltv examples/tutorials/01-cafe-baseline.json --horizons 7d,30d,37d --step 3600 --sku-catalog examples/stage-combat/sku-catalog.json --artifact-out sku-run.json --format json
+idk replay verify sku-run.json
+```
+
+상품 가격은 10달러이고 재구매 대기 시간은 12일이다. 30일에 두 번까지 구매할 수 있어 구매일은 0일, 12일, 30일이다. 각 기간의 끝은 제외하므로 7일, 30일, 37일의 결제자당 누적 매출은 각각 10달러, 20달러, 30달러다. 한 세그먼트에서 각 SKU의 구매 규칙은 하나만 지정한다. 첫 구매 가능일에 첫 제한 기간이 시작된다. 기간을 생략하면 전체 기간에 한도를 적용한다.
+
+JSON의 `horizons[].sku.blendedPayerArppu`는 기간별 결제자당 매출이다. `skuCatalog`는 하루 미만을 포함해 요청한 기간 중 가장 긴 기간의 상세 보고서다. CSV에는 `skuPayerArppu`와 `skuCurrency`가 추가된다. 사용자당 LTV는 시나리오의 결제 전환율·잔존율·매출 가정을 유지한다. 두 지표를 더하면 구매액이 중복될 수 있다. 실제 추정에는 통화와 가정값을 확인한다.
+
+카탈로그 내용을 정규화한 뒤 계산한 `contentHash`가 보고서 식별에 쓰인다. 경로만 바꾸면 식별자가 유지된다. 가격을 바꾸면 시뮬레이션 시드는 유지되고 기본 실행 ID는 바뀐다. 리플레이 검증에는 기록된 위치에 원본 파일이 있어야 한다.
+
 ### 3.10 실데이터 캘리브레이션
 
 관측 종료일을 명시한 코호트와 시나리오 가정을 비교하는 방법은

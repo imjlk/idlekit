@@ -5,7 +5,35 @@
   "required": ["scenario", "horizons", "summary", "_meta"],
   "properties": {
     "scenario": { "type": "string" },
-    "horizons": { "type": "array" },
+    "horizons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "object",
+            "required": ["currency", "blendedPayerArppu"],
+            "properties": {
+              "currency": { "type": "string" },
+              "blendedPayerArppu": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "skuCatalog": {
+      "type": "object",
+      "description": "Payer report for the longest requested horizon, independent of scenario LTV per user.",
+      "required": ["currency", "horizonDays", "blendedPayerArppu", "contentHash", "segments", "gachaExpected"],
+      "properties": {
+        "currency": { "type": "string" },
+        "horizonDays": { "type": "number", "exclusiveMinimum": 0 },
+        "blendedPayerArppu": { "type": "number", "minimum": 0 },
+        "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "segments": { "type": "array" },
+        "gachaExpected": { "type": "array" }
+      }
+    },
     "insights": { "type": "object" },
     "summary": {
       "type": "object",

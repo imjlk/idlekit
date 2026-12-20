@@ -23,3 +23,16 @@ Params schema: [stage-combat.params.v1.schema.json](../schemas/models/stage-comb
 - `level`, `sector`, `wave`, `enemyHpRemaining`, `bossTimerRemaining`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`.
 
 Node.js and browser runtimes are not part of the v1 compatibility contract.
+
+## Check a long step
+
+Run the [one-hour scenario](../../examples/stage-combat/hour.json) from the repository root.
+
+```sh
+idk simulate examples/stage-combat/hour.json --format json
+idk simulate examples/stage-combat/hour.json --step 60 --format json
+```
+
+Both runs produce `"14400"` in `endMoney`. Each enemy has one HP, each clear awards one coin and DPS stays at four. Identical full sectors can be processed together. If a step needs more than 10,000 individual transitions or 100,000 sector milestones, reduce `--step`. The simulator rejects an unfinished step and unsafe integer counters.
+
+A failed boss returns to an earlier wave. If the boss is wave one, the only valid destination is wave one.

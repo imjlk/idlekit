@@ -139,3 +139,48 @@ describe("SKU catalog bottom-up LTV", () => {
     ).toThrow("unknown skuId");
   });
 });
+
+describe("SKU schedule boundaries", () => {
+  function project(days: number, cooldownDays: number, cadenceDays?: number) {
+    return evaluateSkuCatalog({
+      skus: [{ id: "pass", price: 10, cooldownDays, capPerPeriod: { maxPurchases: 2, periodDays: 30 } }],
+      segments: [{ id: "all", shareOfPayers: 1, purchases: [{ skuId: "pass", count: 10, cadenceDays }] }],
+    }, days).blendedPayerArppu;
+  }
+
+  it("applies both constraints to the last, incomplete period", () => {
+    expect(project(30, 12)).toBe(20);
+    expect(project(37, 12)).toBe(30);
+    expect(project(42, 12)).toBe(30);
+    expect(project(43, 12)).toBe(40);
+    expect(project(37, 1, 12)).toBe(30);
+    expect(project(37, 20)).toBe(20);
+    expect(project(0.3, 0.1)).toBe(20);
+  });
+
+  it("keeps fractional period ends exclusive without erasing tiny purchase intervals", () => {
+    const catalog = {
+      skus: [{ id: "sku", price: 1, cooldownDays: 0.1, capPerPeriod: { periodDays: 0.3, maxPurchases: 2 } }],
+      segments: [{ id: "payer", shareOfPayers: 1, purchases: [{ skuId: "sku", count: 100 }] }],
+    };
+    expect(evaluateSkuCatalog(catalog, 3.7).blendedPayerArppu).toBe(25);
+    expect(evaluateSkuCatalog(catalog, 3.700000000000001).blendedPayerArppu).toBe(26);
+    expect(evaluateSkuCatalog(catalog, 1e-8).blendedPayerArppu).toBe(1);
+  });
+
+  it("cannot bypass a lifetime cap by repeating the rule in a segment", () => {
+    const rule = { skuId: "pass", count: 1 };
+    expect(() => evaluateSkuCatalog({
+      skus: [{ id: "pass", price: 10, capPerPeriod: { maxPurchases: 1 } }],
+      segments: [{ id: "all", shareOfPayers: 1, purchases: [rule, rule] }],
+    }, 37)).toThrow("duplicate purchase rule");
+  });
+
+  it("limits worst-case cost to the first guaranteed pull, including a guaranteed first pull", () => {
+    const banner = { id: "early", baseRate: 0.5, softPityStart: 2, softPityStep: 0.5, hardPity: 10, costPerPull: 10, breakthroughCopies: 1 };
+    const early = evaluateGachaPity(banner);
+    expect(early.expectedCostTotal).toBe(15);
+    expect(early.worstCaseCostTotal).toBe(20);
+    expect(evaluateGachaPity({ ...banner, baseRate: 1, breakthroughCopies: 3 }).worstCaseCostTotal).toBe(30);
+  });
+});
