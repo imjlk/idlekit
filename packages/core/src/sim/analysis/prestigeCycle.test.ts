@@ -99,3 +99,104 @@ describe("analyzePrestigeCycle scan edges", () => {
     expect(out.best.intervalSec).toBe(60 * 2);
   });
 });
+
+describe("analyzePrestigeCycle 0-reset interval exclusion", () => {
+  it("excludes 0-reset intervals below minRunSec when valid resetting intervals exist", () => {
+    const E = createNumberEngine();
+    const unit = { code: "COIN" as const };
+    const minRunSec = 600;
+    const scenario: CompiledScenario<number, "COIN", Record<string, unknown>> = {
+      ctx: { E, unit, tickPolicy: { mode: "drop" }, stepSec: 1 },
+      model: {
+        id: "prestige-gate-test",
+        version: 1,
+        // Higher netWorthPerHour on short runs (540s) than longer runs (600s..1800s) due to diminishing returns.
+        income: (_ctx, s) => ({ unit, amount: s.t < 540 ? 100 : 10 }),
+        actions: () => [
+          {
+            id: "prestige.reset",
+            kind: "prestige",
+            canApply: (_ctx, s) => s.t >= minRunSec,
+            cost: () => ({ unit, amount: 0 }),
+            apply: (_ctx, s) => ({
+              ...s,
+              prestige: { count: s.prestige.count + 1, points: s.prestige.points + 10, multiplier: s.prestige.multiplier + 1 },
+            }),
+          },
+        ],
+        prestige: {
+          pointsFrom: (_ctx, s) => (s.t >= minRunSec ? Math.floor(s.t / 60) : 0),
+          multiplierFrom: (_ctx, pts) => 1 + pts * 0.1,
+          resetState: (_ctx, s) => s,
+        },
+      },
+      initial: {
+        t: 0,
+        wallet: { money: { unit, amount: 0 }, bucket: 0 },
+        maxMoneyEver: { unit, amount: 0 },
+        prestige: { count: 0, points: 0, multiplier: 1 },
+        vars: {},
+      },
+      run: { stepSec: 1, durationSec: 1800 },
+    };
+
+    const out = analyzePrestigeCycle({
+      scenario,
+      scan: { fromSec: 300, toSec: 1800, stepSec: 60 },
+      horizonSec: 3600,
+      cycles: 10,
+      objective: "netWorthPerHour",
+    });
+
+    const row540 = out.rows.find((r) => r.intervalSec === 540);
+    expect(row540?.pointsPerHour).toBe("0");
+    expect(out.best.intervalSec).toBeGreaterThanOrEqual(minRunSec);
+    expect(Number(out.best.pointsPerHour)).toBeGreaterThan(0);
+  });
+
+  it("falls back to scanned rows when no interval in the range commits or unlocks a reset", () => {
+    const E = createNumberEngine();
+    const unit = { code: "COIN" as const };
+    const scenario: CompiledScenario<number, "COIN", Record<string, unknown>> = {
+      ctx: { E, unit, tickPolicy: { mode: "drop" }, stepSec: 1 },
+      model: {
+        id: "prestige-unreachable",
+        version: 1,
+        income: () => ({ unit, amount: 1 }),
+        actions: () => [
+          {
+            id: "prestige.reset",
+            kind: "prestige",
+            canApply: () => false,
+            cost: () => ({ unit, amount: 0 }),
+            apply: (_ctx, s) => s,
+          },
+        ],
+        prestige: {
+          pointsFrom: () => 5,
+          multiplierFrom: (_ctx, pts) => 1 + pts * 0.1,
+          resetState: (_ctx, s) => s,
+        },
+      },
+      initial: {
+        t: 0,
+        wallet: { money: { unit, amount: 0 }, bucket: 0 },
+        maxMoneyEver: { unit, amount: 0 },
+        prestige: { count: 0, points: 0, multiplier: 1 },
+        vars: {},
+      },
+      run: { stepSec: 1, durationSec: 300 },
+    };
+
+    const out = analyzePrestigeCycle({
+      scenario,
+      scan: { fromSec: 60, toSec: 180, stepSec: 60 },
+      horizonSec: 3600,
+      cycles: 5,
+      objective: "netWorthPerHour",
+    });
+
+    expect(out.best.pointsPerHour).toBe("0");
+    expect(out.warnings).toHaveLength(4);
+  });
+});

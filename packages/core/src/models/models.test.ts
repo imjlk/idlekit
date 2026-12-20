@@ -83,9 +83,9 @@ function fingerprint(run: ReturnType<typeof runScenario<number, string, unknown>
 }
 
 describe("built-in model registry", () => {
-  it("registers four factories with distinct ids at version 1", () => {
+  it("registers five factories with distinct ids at version 1", () => {
     const ids = builtinModelFactories().map((factory) => `${factory.id}@${factory.version}`);
-    expect(ids).toEqual(["exponential@1", "prestige@1", "multi-currency@1", "production-chain@1"]);
+    expect(ids).toEqual(["exponential@1", "prestige@1", "multi-currency@1", "production-chain@1", "stage-combat@1"]);
     for (const factory of builtinModelFactories()) {
       expect(factory.paramsSchema).toBeDefined();
       expect(factory.varsSchema).toBeDefined();

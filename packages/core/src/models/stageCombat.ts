@@ -1,0 +1,369 @@
+import { z } from "zod";
+import type { Engine } from "../engine/types";
+import { defineModelFactory, type ModelFactory } from "../scenario/registry";
+import type { Model, SimContext, SimState } from "../sim/types";
+import { createGeneratorCore, exponentialParamsSchema, type ExponentialVars } from "./exponential";
+import {
+  amountOf,
+  countOf,
+  finiteAmount,
+  geometricPower,
+  growthFactor,
+  maxAmount,
+  nonNegativeAmount,
+  optionalObjectSchema,
+  positiveAmount,
+  positiveAmountOf,
+} from "./shared";
+
+export const STAGE_COMBAT_MODEL_ID = "stage-combat" as const;
+
+const stageCombatDpsSchema = z.object({
+  base: positiveAmount("dps.base").default("10"),
+  perLevelGrowth: growthFactor.default(1.12),
+});
+
+const stageCombatBossSchema = z.object({
+  wave: z.number().int().positive().default(10),
+  hpMultiplier: z.number().finite().positive().default(5),
+  timerSec: z.number().finite().positive().default(30),
+});
+
+const stageCombatOnBossFailSchema = z.object({
+  kind: z.literal("soft-rewind").default("soft-rewind"),
+  toWave: z.number().int().positive().default(1),
+});
+
+const stageCombatSectorSchema = z
+  .object({
+    wavesPerSector: z.number().int().positive().default(10),
+    enemyHpBase: positiveAmount("sector.enemyHpBase").default("50"),
+    enemyHpGrowth: growthFactor.default(1.22),
+    rewardBase: nonNegativeAmount.default("15"),
+    rewardGrowth: growthFactor.default(1.18),
+    boss: stageCombatBossSchema.default(stageCombatBossSchema.parse({})),
+    onBossFail: stageCombatOnBossFailSchema.default(stageCombatOnBossFailSchema.parse({})),
+  })
+  .superRefine((sector, ctx) => {
+    if (sector.boss.wave > sector.wavesPerSector) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["boss", "wave"],
+        message: `boss.wave (${sector.boss.wave}) must be <= wavesPerSector (${sector.wavesPerSector})`,
+      });
+    }
+    if (sector.onBossFail.toWave > sector.wavesPerSector) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["onBossFail", "toWave"],
+        message: `onBossFail.toWave (${sector.onBossFail.toWave}) must be <= wavesPerSector (${sector.wavesPerSector})`,
+      });
+    }
+    if (sector.boss.wave > 1 && sector.onBossFail.toWave >= sector.boss.wave) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["onBossFail", "toWave"],
+        message: `onBossFail.toWave (${sector.onBossFail.toWave}) must be < boss.wave (${sector.boss.wave})`,
+      });
+    }
+  });
+
+/**
+ * Parameters of the built-in `stage-combat` model.
+ *
+ * Combines an `exponential` generator economy with deterministic sector/wave combat:
+ * - Effective DPS scales as `dps.base * dps.perLevelGrowth^level * tierMultiplier * prestige.multiplier`.
+ * - Each wave has HP `enemyHpBase * enemyHpGrowth^globalWaveIndex` (multiplied by `boss.hpMultiplier` on the boss wave).
+ * - Clearing a wave grants `rewardBase * rewardGrowth^globalWaveIndex * prestige.multiplier` directly to the wallet.
+ * - Failing a boss wave timer triggers a deterministic Soft Rewind to `onBossFail.toWave` within the current sector.
+ */
+export const stageCombatParamsSchema = z.object({
+  economy: exponentialParamsSchema.default(exponentialParamsSchema.parse({})),
+  dps: stageCombatDpsSchema.default(stageCombatDpsSchema.parse({})),
+  sector: stageCombatSectorSchema.default(stageCombatSectorSchema.parse({})),
+  tierMultiplier: z.number().finite().positive().default(1),
+});
+
+export type StageCombatParams = z.output<typeof stageCombatParamsSchema>;
+export type StageCombatParamsInput = z.input<typeof stageCombatParamsSchema>;
+
+export const stageCombatVarsSchema = z
+  .object({
+    level: z.number().int().nonnegative().default(0),
+    sector: z.number().int().positive().default(1),
+    wave: z.number().int().positive().default(1),
+    enemyHpRemaining: nonNegativeAmount.optional(),
+    bossTimerRemaining: z.number().finite().nonnegative().optional(),
+    bossFails: z.number().int().nonnegative().default(0),
+    rewinds: z.number().int().nonnegative().default(0),
+    sectorsCleared: z.number().int().nonnegative().default(0),
+    wavesCleared: z.number().int().nonnegative().default(0),
+  })
+  .partial();
+
+export type StageCombatVars = ExponentialVars &
+  Readonly<{
+    sector?: number;
+    wave?: number;
+    enemyHpRemaining?: string;
+    bossTimerRemaining?: number;
+    bossFails?: number;
+    rewinds?: number;
+    sectorsCleared?: number;
+    wavesCleared?: number;
+  }>;
+
+export function parseStageCombatParams(raw: unknown): StageCombatParams {
+  return stageCombatParamsSchema.parse(raw ?? {});
+}
+
+/** 0-based wave index across all sectors. */
+export function stageCombatGlobalWaveIndex(sector: number, wave: number, wavesPerSector: number): number {
+  return Math.max(0, (Math.max(1, sector) - 1) * wavesPerSector + (Math.max(1, wave) - 1));
+}
+
+/** Effective DPS at `level` under `params` and `prestigeMultiplier`. */
+export function stageCombatDps<N>(E: Engine<N>, params: StageCombatParams, level: number, prestigeMultiplier: N): N {
+  const base = positiveAmountOf(E, params.dps.base, STAGE_COMBAT_MODEL_ID, "dps.base");
+  const scaled = E.mulN(base, geometricPower(E, params.dps.perLevelGrowth, Math.max(0, level)));
+  const tiered = E.mul(scaled, params.tierMultiplier);
+  return finiteAmount(E, E.mulN(tiered, prestigeMultiplier), STAGE_COMBAT_MODEL_ID, "dps");
+}
+
+/** Total HP of `(sector, wave)`, including `boss.hpMultiplier` on the boss wave. */
+export function stageCombatWaveHp<N>(E: Engine<N>, params: StageCombatParams, sector: number, wave: number): N {
+  const idx = stageCombatGlobalWaveIndex(sector, wave, params.sector.wavesPerSector);
+  const base = positiveAmountOf(E, params.sector.enemyHpBase, STAGE_COMBAT_MODEL_ID, "sector.enemyHpBase");
+  const hp = E.mulN(base, geometricPower(E, params.sector.enemyHpGrowth, idx));
+  const adjusted = wave === params.sector.boss.wave ? E.mul(hp, params.sector.boss.hpMultiplier) : hp;
+  return finiteAmount(E, adjusted, STAGE_COMBAT_MODEL_ID, "sector.enemyHp");
+}
+
+/** Reward granted upon clearing `(sector, wave)`, scaled by `prestigeMultiplier`. */
+export function stageCombatWaveReward<N>(
+  E: Engine<N>,
+  params: StageCombatParams,
+  sector: number,
+  wave: number,
+  prestigeMultiplier: N,
+): N {
+  const idx = stageCombatGlobalWaveIndex(sector, wave, params.sector.wavesPerSector);
+  const base = amountOf(E, params.sector.rewardBase, STAGE_COMBAT_MODEL_ID, "sector.rewardBase");
+  const raw = E.mulN(base, geometricPower(E, params.sector.rewardGrowth, idx));
+  return finiteAmount(E, E.mulN(raw, prestigeMultiplier), STAGE_COMBAT_MODEL_ID, "sector.reward");
+}
+
+const EPS = 1e-12;
+const MAX_TRANSITIONS_PER_STEP = 10_000;
+
+function positiveIntOr(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : fallback;
+}
+
+function nonNegativeNumberOr(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+export function createStageCombatModel<N, U extends string, Vars extends StageCombatVars = StageCombatVars>(
+  rawParams: StageCombatParamsInput = {},
+): Model<N, U, Vars> {
+  const p = parseStageCombatParams(rawParams);
+  const core = createGeneratorCore(STAGE_COMBAT_MODEL_ID, p.economy);
+
+  return {
+    id: STAGE_COMBAT_MODEL_ID,
+    version: 1,
+
+    income(ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>) {
+      return core.realizedIncome(ctx, state);
+    },
+
+    evolve(ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>, dt: number): SimState<N, U, Vars> {
+      if (!(dt > 0)) return state;
+      const E = ctx.E;
+      const rawVars = (state.vars ?? {}) as StageCombatVars;
+      const level = core.levelOf(state);
+
+      let sector = positiveIntOr(rawVars.sector, 1);
+      let wave = Math.min(positiveIntOr(rawVars.wave, 1), p.sector.wavesPerSector);
+      let bossFails = countOf(rawVars.bossFails);
+      let rewinds = countOf(rawVars.rewinds);
+      let sectorsCleared = countOf(rawVars.sectorsCleared);
+      let wavesCleared = countOf(rawVars.wavesCleared);
+
+      let hpRemaining =
+        typeof rawVars.enemyHpRemaining === "string" && rawVars.enemyHpRemaining.length > 0
+          ? amountOf(E, rawVars.enemyHpRemaining, STAGE_COMBAT_MODEL_ID, "vars.enemyHpRemaining")
+          : stageCombatWaveHp(E, p, sector, wave);
+
+      let bossTimer: number | undefined =
+        wave === p.sector.boss.wave
+          ? nonNegativeNumberOr(rawVars.bossTimerRemaining, p.sector.boss.timerSec)
+          : undefined;
+
+      const dps = stageCombatDps(E, p, level, state.prestige.multiplier);
+      const dpsPositive = E.cmp(dps, E.zero()) > 0;
+
+      let remainingDt = dt;
+      let rewardEarned = E.zero();
+      let transitions = 0;
+
+      const enterWave = (nextSector: number, nextWave: number) => {
+        sector = nextSector;
+        wave = nextWave;
+        hpRemaining = stageCombatWaveHp(E, p, sector, wave);
+        bossTimer = wave === p.sector.boss.wave ? p.sector.boss.timerSec : undefined;
+      };
+
+      const advanceAfterClear = () => {
+        rewardEarned = finiteAmount(
+          E,
+          E.add(rewardEarned, stageCombatWaveReward(E, p, sector, wave, state.prestige.multiplier)),
+          STAGE_COMBAT_MODEL_ID,
+          "sector.rewardTotal",
+        );
+        wavesCleared += 1;
+        if (wave >= p.sector.wavesPerSector) {
+          sectorsCleared += 1;
+          enterWave(sector + 1, 1);
+        } else {
+          enterWave(sector, wave + 1);
+        }
+      };
+
+      while (remainingDt > EPS && transitions < MAX_TRANSITIONS_PER_STEP) {
+        const isBoss = wave === p.sector.boss.wave;
+        const activeBossTimer = isBoss ? (bossTimer ?? p.sector.boss.timerSec) : undefined;
+
+        if (!dpsPositive) {
+          if (isBoss && activeBossTimer !== undefined) {
+            if (activeBossTimer <= remainingDt + EPS) {
+              remainingDt = Math.max(0, remainingDt - activeBossTimer);
+              bossFails += 1;
+              rewinds += 1;
+              enterWave(sector, p.sector.onBossFail.toWave);
+              transitions += 1;
+              continue;
+            }
+            bossTimer = Math.max(0, activeBossTimer - remainingDt);
+          }
+          remainingDt = 0;
+          break;
+        }
+
+        const timeToKillRaw = E.cmp(hpRemaining, E.zero()) <= 0 ? 0 : E.toNumber(E.divN(hpRemaining, dps));
+        const timeToKill = Number.isFinite(timeToKillRaw) && timeToKillRaw >= 0 ? timeToKillRaw : Number.POSITIVE_INFINITY;
+
+        if (isBoss && activeBossTimer !== undefined) {
+          if (timeToKill <= activeBossTimer + EPS && timeToKill <= remainingDt + EPS) {
+            remainingDt = Math.max(0, remainingDt - timeToKill);
+            advanceAfterClear();
+            transitions += 1;
+            continue;
+          }
+          if (activeBossTimer <= remainingDt + EPS && activeBossTimer < timeToKill) {
+            remainingDt = Math.max(0, remainingDt - activeBossTimer);
+            bossFails += 1;
+            rewinds += 1;
+            enterWave(sector, p.sector.onBossFail.toWave);
+            transitions += 1;
+            continue;
+          }
+          const dmg = E.mul(dps, remainingDt);
+          hpRemaining = E.cmp(hpRemaining, dmg) > 0 ? E.sub(hpRemaining, dmg) : E.zero();
+          bossTimer = Math.max(0, activeBossTimer - remainingDt);
+          remainingDt = 0;
+          break;
+        }
+
+        if (timeToKill <= remainingDt + EPS) {
+          remainingDt = Math.max(0, remainingDt - timeToKill);
+          advanceAfterClear();
+          transitions += 1;
+          continue;
+        }
+
+        const dmg = E.mul(dps, remainingDt);
+        hpRemaining = E.cmp(hpRemaining, dmg) > 0 ? E.sub(hpRemaining, dmg) : E.zero();
+        remainingDt = 0;
+        break;
+      }
+
+      const nextMoney =
+        E.cmp(rewardEarned, E.zero()) > 0
+          ? finiteAmount(E, E.add(state.wallet.money.amount, rewardEarned), STAGE_COMBAT_MODEL_ID, "wallet")
+          : state.wallet.money.amount;
+      const nextMax = maxAmount(E, state.maxMoneyEver.amount, nextMoney);
+
+      const nextVars: StageCombatVars = {
+        ...rawVars,
+        level,
+        sector,
+        wave,
+        enemyHpRemaining: E.toString(hpRemaining),
+        ...(bossTimer !== undefined ? { bossTimerRemaining: bossTimer } : { bossTimerRemaining: undefined }),
+        bossFails,
+        rewinds,
+        sectorsCleared,
+        wavesCleared,
+      };
+
+      return {
+        ...state,
+        wallet: {
+          ...state.wallet,
+          money: { unit: state.wallet.money.unit, amount: nextMoney },
+        },
+        maxMoneyEver: { unit: state.maxMoneyEver.unit, amount: nextMax },
+        vars: nextVars as Vars,
+      };
+    },
+
+    actions(ctx: SimContext<N, U, Vars>) {
+      return [core.buyAction(ctx)];
+    },
+
+    netWorth(ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>) {
+      const invested = core.investedValue(ctx.E, core.levelOf(state));
+      return {
+        unit: ctx.unit,
+        amount: finiteAmount(ctx.E, ctx.E.add(state.wallet.money.amount, invested), STAGE_COMBAT_MODEL_ID, "netWorth"),
+      };
+    },
+
+    milestones(ctx: SimContext<N, U, Vars>, prev: SimState<N, U, Vars>, next: SimState<N, U, Vars>) {
+      const out = core.milestones(ctx, prev, next);
+      const prevSector = positiveIntOr((prev.vars as StageCombatVars | undefined)?.sector, 1);
+      const nextSector = positiveIntOr((next.vars as StageCombatVars | undefined)?.sector, 1);
+      if (nextSector > prevSector) {
+        for (let s = prevSector + 1; s <= nextSector; s += 1) {
+          out.push(`${STAGE_COMBAT_MODEL_ID}.sector-${s}`);
+        }
+      }
+      const prevRewinds = countOf((prev.vars as StageCombatVars | undefined)?.rewinds);
+      const nextRewinds = countOf((next.vars as StageCombatVars | undefined)?.rewinds);
+      if (prevRewinds === 0 && nextRewinds > 0) {
+        out.push(`${STAGE_COMBAT_MODEL_ID}.first-rewind`);
+      }
+      return out;
+    },
+
+    analytic() {
+      return null;
+    },
+  };
+}
+
+export function createStageCombatFactory(): ModelFactory {
+  return defineModelFactory({
+    id: STAGE_COMBAT_MODEL_ID,
+    version: 1,
+    paramsSchema: optionalObjectSchema(stageCombatParamsSchema),
+    varsSchema: optionalObjectSchema(stageCombatVarsSchema),
+    create<N, U extends string, Vars>(params: StageCombatParams) {
+      return createStageCombatModel<N, U, Vars & StageCombatVars>(params) as unknown as Model<N, U, Vars>;
+    },
+  });
+}
