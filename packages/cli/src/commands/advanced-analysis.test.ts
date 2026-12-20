@@ -182,18 +182,30 @@ describe("advanced analysis commands", () => {
     expect(failed.stderr).toContain("2^2 = 4");
   });
 
-  it("optimize, sensitivity, and reset-policy run on the engine named by --engine", () => {
-    const runs = [
-      ["optimize", FORGE, "--spec", specPath, "--method", "grid", "--max-runs", "4"],
-      ["sensitivity", FORGE, "--spec", specPath, "--method", "morris", "--max-runs", "6"],
-      ["reset-policy", PRESTIGE, "--scan", "600..1200", "--step", "600", "--horizon", "1800"],
-    ];
-    for (const args of runs) {
-      const big = runCliJson([...args, "--engine", "breakInfinity", "--format", "json"]);
-      expect(big._meta.effectiveEngine).toBe("breakInfinity");
-      const plain = runCliJson([...args, "--format", "json"]);
-      expect(plain._meta.effectiveEngine).toBe("number");
-    }
+  // Each engine invocation gets the normal test budget, even on a cold Windows runner.
+  for (const engine of ["number", "breakInfinity"] as const) {
+    const flags = engine === "number" ? [] : ["--engine", engine];
+    it(`optimize reports the ${engine} engine`, () => {
+      const result = runCliJson([
+        "optimize", FORGE, "--spec", specPath, "--method", "grid", "--max-runs", "4", ...flags, "--format", "json",
+      ]);
+      expect(result._meta.effectiveEngine).toBe(engine);
+    });
+    it(`sensitivity reports the ${engine} engine`, () => {
+      const result = runCliJson([
+        "sensitivity", FORGE, "--spec", specPath, "--method", "morris", "--max-runs", "6", ...flags, "--format", "json",
+      ]);
+      expect(result._meta.effectiveEngine).toBe(engine);
+    });
+    it(`reset-policy reports the ${engine} engine`, () => {
+      const result = runCliJson([
+        "reset-policy", PRESTIGE, "--scan", "600..1200", "--step", "600", "--horizon", "1800", ...flags, "--format", "json",
+      ]);
+      expect(result._meta.effectiveEngine).toBe(engine);
+    });
+  }
+
+  it("optimize rejects an unknown engine", () => {
     const unknown = runCliFailure(["optimize", FORGE, "--spec", specPath, "--max-runs", "2", "--engine", "abacus"]);
     expect(unknown.stderr).toContain("Unknown engine 'abacus'");
   });
