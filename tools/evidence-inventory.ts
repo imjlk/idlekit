@@ -298,7 +298,8 @@ export async function checkInventory(projectRoot = root): Promise<string[]> {
         );
       }
     }
-    if (requirement.production.length === 0) fail(failures, `${requirement.id} has no production files`);
+    if (requirement.production.length === 0)
+      fail(failures, `${requirement.id} has no production files`);
     for (const rel of requirement.production) {
       if (isNonProductionPath(rel)) {
         fail(
@@ -497,7 +498,9 @@ export async function checkInventory(projectRoot = root): Promise<string[]> {
   }
   const lintPlugin = evidencePlugins.find((plugin) => plugin.transform === "@ttsc/lint");
   const lintEnabled =
-    lintPlugin !== undefined && lintPlugin.enabled !== false && lintPlugin.configFile === "./lint.config.ts";
+    lintPlugin !== undefined &&
+      lintPlugin.enabled !== false &&
+      lintPlugin.configFile === "./lint.config.ts";
   if (!lintEnabled) {
     fail(failures, "tsconfig.evidence.json must enable @ttsc/lint for lint.config.ts");
   }
@@ -507,7 +510,9 @@ export async function checkInventory(projectRoot = root): Promise<string[]> {
   const loadedRules = lintConfig.rules;
   const reviewRule = loadedRules["evidence/review"];
   failures.push(...graphRuleFailures(loadedRules));
-  const reviewOn = reviewRule === "error" || (Array.isArray(reviewRule) && reviewRule[0] === "error");
+  const reviewOn = reviewRule === "error" ||
+    (Array.isArray(reviewRule) &&
+    reviewRule[0] === "error");
   if (!reviewOn) {
     fail(failures, "lint.config.ts must enable evidence/review");
   }

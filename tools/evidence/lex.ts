@@ -85,7 +85,10 @@ function decodeQuotedContents(body: string, from: number, to: number): string | 
   return value;
 }
 
-export function readQuoted(body: string, index: number): { value: string; end: number } | undefined {
+export function readQuoted(
+  body: string,
+  index: number,
+): { value: string; end: number } | undefined {
   const cursor = skipWhitespace(body, index);
   const quote = body[cursor];
   if (quote !== "'" && quote !== '"') return undefined;
@@ -122,7 +125,10 @@ export function readStaticTemplate(
   return undefined;
 }
 
-export function readTestTitle(body: string, index: number): { value: string; end: number } | undefined {
+export function readTestTitle(
+  body: string,
+  index: number,
+): { value: string; end: number } | undefined {
   return readQuoted(body, index) ?? readStaticTemplate(body, index);
 }
 
@@ -170,7 +176,10 @@ export function skipRegex(body: string, index: number): number {
   return cursor;
 }
 
-export function readIdentifier(body: string, index: number): { value: string; end: number } | undefined {
+export function readIdentifier(
+  body: string,
+  index: number,
+): { value: string; end: number } | undefined {
   const cursor = skipWhitespace(body, index);
   const match = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(body.slice(cursor));
   if (!match) return undefined;
@@ -178,7 +187,10 @@ export function readIdentifier(body: string, index: number): { value: string; en
 }
 
 /** Lexical bindings and erased type spans, using their original source offsets. */
-export function localRanges(body: string, mode: ScopeMode = "bindings"): Array<[string, number, number]> {
+export function localRanges(
+  body: string,
+  mode: ScopeMode = "bindings",
+): Array<[string, number, number]> {
   return syntaxRanges(body, mode);
 }
 
@@ -500,7 +512,10 @@ export function stringSpans(body: string, includeJsDoc = false): Array<[number, 
   return spans;
 }
 
-export function insideSpan(spans: ReadonlyArray<readonly [number, number]>, index: number): boolean {
+export function insideSpan(
+  spans: ReadonlyArray<readonly [number, number]>,
+  index: number,
+): boolean {
   return spans.some((span) => index >= span[0] && index < span[1]);
 }
 

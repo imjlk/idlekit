@@ -88,7 +88,7 @@ function spawnContract(args: string[], preload = true): { exitCode: number; stdo
 
 /**
  * @evidence docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source Two generations match, a type field changes the schema, and the digest has no directory.
- * @evidenceReview docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source #0a63749 The typia 15.6.0 contract tests check the registry, stable source hashes, OpenAPI 3.1 and the public scenario schema id.
+ * @evidenceReview docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source #cd5e755 The typia 15.7.0 contract tests check the registry, stable source hashes, OpenAPI 3.1 and the public scenario schema id.
  * @evidence ./scenarioContract.ts#typedContractSingleSource Reads the scenario registration id.
  * @evidenceReview ./scenarioContract.ts#typedContractSingleSource #fff2b70 The declaration is idlekit.scenario.v1.
  * @evidence ./scenarioContract.ts#registeredContracts Reads the registry ids.
@@ -375,7 +375,7 @@ export function runsPublishedScenarioValidator(): void {
 
 /**
  * @evidence docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source Independent CLI generations produce identical canonical files without volatile metadata.
- * @evidenceReview docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source #0a63749 With typia 15.6.0 the two independent CLI generations must agree byte for byte and omit absolute paths and timestamps.
+ * @evidenceReview docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source #cd5e755 With typia 15.7.0 the two independent CLI generations must agree byte for byte and omit absolute paths and timestamps.
  * @evidence ./scenarioContract.ts#canonicalJson Canonicalizes the independently generated scenario document for a byte-stable round-trip comparison.
  * @evidenceReview ./scenarioContract.ts#canonicalJson #c5c90d7 Re-read canonicalJson and ran both independent CLI generations: it delegates to renderCanonical with a fresh set, and this registration compares its output to the generated scenario JSON as well as every file from the two generations.
  */

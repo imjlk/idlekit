@@ -13,12 +13,16 @@ export function fail(failures: string[], message: string): void {
 export async function expandGlob(pattern: string, cwd: string): Promise<string[]> {
   const glob = new Bun.Glob(pattern);
   const matches: string[] = [];
-  for await (const file of glob.scan({ cwd, onlyFiles: true })) matches.push(file.replaceAll("\\", "/"));
+  for await (const file of glob.scan({ cwd, onlyFiles: true }))
+    matches.push(file.replaceAll("\\", "/"));
   matches.sort();
   return matches;
 }
 
-export async function assertNonEmptyGlobs(patterns: readonly string[], cwd: string): Promise<string[]> {
+export async function assertNonEmptyGlobs(
+  patterns: readonly string[],
+  cwd: string,
+): Promise<string[]> {
   const failures: string[] = [];
   for (const pattern of patterns) {
     if (pattern.trim().length === 0) {
@@ -46,7 +50,10 @@ export async function includedSourceCount(tsconfigPath: string): Promise<number>
   return count;
 }
 
-export function omittedProgramHosts(programFiles: readonly string[], hosts: readonly string[]): string[] {
+export function omittedProgramHosts(
+  programFiles: readonly string[],
+  hosts: readonly string[],
+): string[] {
   const present = new Set(programFiles);
   return hosts.filter((host) => !present.has(host));
 }

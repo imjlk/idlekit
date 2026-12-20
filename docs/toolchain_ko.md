@@ -8,11 +8,11 @@ English version: [toolchain.md](./toolchain.md)
 
 | 패키지 | Pin | 이유 |
 |---|---|---|
-| `ttsc`, `@ttsc/lint`, `@ttsc/evidence`, `@ttsc/graph`, `@ttsc/unplugin` | `0.40.1` | Graph와 unplugin peer에 맞춘 같은 release 버전이다. |
-| `typescript` | `7.0.2` | tooling용 npm `typescript`. `ttsc version`이 이 버전을 보고한다. 이 패키지를 설치해도 `ttsc`가 TypeScript 5 `tsc`로 돌아가지 않는다. |
-| `typia` | `15.6.0` | `@ttsc/graph@0.40.1`의 `typia@^15.6.0` 범위 안이다. typia `15.6`는 `ttsc@>=0.40.0`을 peer로 둔다. core runtime dependency이기도 하다. |
+| `ttsc`, `@ttsc/lint`, `@ttsc/evidence`, `@ttsc/graph`, `@ttsc/unplugin` | `0.41.2` | Graph와 unplugin peer에 맞춘 같은 release 버전이다. |
+| `typescript` | `7.1.2` | tooling용 npm `typescript`. `ttsc version`이 이 버전을 보고한다. 이 패키지를 설치해도 `ttsc`가 TypeScript 5 `tsc`로 돌아가지 않는다. |
+| `typia` | `15.7.0` | `@ttsc/graph@0.41.2`의 `typia@^15.7.0` 범위 안이다. typia `15.7`는 `ttsc@>=0.41.0`을 peer로 둔다. core runtime dependency이기도 하다. |
 | Bun | `1.4.5` | root `packageManager`. CI workflow도 같은 pin이다. 개발용 pin일 뿐이며 배포 패키지의 `engines.bun`은 계속 `>=1.4.2`다. `1.4.4` 이후로는 아래에 설명한 `directory mismatch` stderr 잡음이 나오지 않는다. |
-| Node launcher | `>=22.15.0` | `ttsc@0.40.1`의 `engines.node`. CI smoke는 `26.11.1`을 쓴다. |
+| Node launcher | `>=22.15.0` | `ttsc@0.41.2`의 `engines.node`. CI smoke는 `26.11.1`을 쓴다. |
 | Publish Node | `26.11.1` | release workflow. `publish:gate`와 패키지 prepack이 ttsc를 실행하므로 CI와 같은 Node다. |
 
 `fixtures/toolchain/baseline.json`은 `265c6ed`의 읽기 전용 스냅샷이다 (`typescript` `^5.8.3`, typia `^9.7.2`, CI Bun `1.3.9`, ttsc 없음). `fixtures/toolchain/pins.json`이 이번 pin이다. `ttsc` 설치 실패를 `tsc`나 `tsx`로 다시 시도하지 않는다.
@@ -50,6 +50,8 @@ Evidence와 inventory는 속일 의도가 없는 작성자의 drift를 잡는다
 
 gate를 속이려고 작성한 테스트 코드에 대한 sandbox는 아니다. 테스트는 개발자 권한으로 실행된다. `node:vm`이나 `Reflect`로 코드를 평가하거나, detached process를 띄우거나, 자기 reporter 출력을 다시 쓸 수 있다. 이 경우는 테스트 소스 코드 리뷰가 담당한다. source lock은 최선 노력의 방어로 남기며 보안 경계가 아니다. 적대적인 테스트 코드를 전제로 한 지적은 `evidence:check`의 범위 밖이다.
 
+
+2026-12-21 — ttsc와 플러그인 4개를 `0.41.2`로 올렸다. 컴파일러의 TypeScript 요구 사항인 `>=7.1.0`에 맞춰 `7.1.2`를 사용한다. Graph와 코어 런타임은 typia `15.7.0`을 사용한다.
 
 2026-12-13 — 컴파일러와 lint, Evidence, Graph, 번들러 플러그인을 `0.40.1`로 올렸다. Graph가 `typia@^15.6.0`을 요구하므로 CLI 도구와 core 런타임 모두 `typia@15.6.0`을 쓴다. Bun은 `1.4.5`, TypeScript는 `7.0.2`를 유지한다.
 

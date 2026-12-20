@@ -186,7 +186,12 @@ export function headingAnchors(markdown: string): string[] {
       fenceLength = 0;
     }
     if (fenceChar) {
-      if (opener && opener.startsWith(fenceChar) && opener.length >= fenceLength && info.trim() === "") {
+      if (
+        opener &&
+        opener.startsWith(fenceChar) &&
+        opener.length >= fenceLength &&
+        info.trim() === ""
+      ) {
         fenceChar = undefined;
         fenceLength = 0;
       }
