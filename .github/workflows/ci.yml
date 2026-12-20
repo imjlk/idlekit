@@ -37,10 +37,10 @@ jobs:
       - name: Install pinned cargo-binstall
         uses: ./.github/actions/cargo-binstall
         with:
-          sampo-github-action: "0.23.1"
+          sampo-github-action: "0.24.0"
 
       - name: Validate changesets with the release Sampo
-        uses: bruits/sampo/crates/sampo-github-action@b8545014004325e319e47b50e857a76ea47fbaca # action 0.23.1, core 0.22.0
+        uses: bruits/sampo/crates/sampo-github-action@b8545014004325e319e47b50e857a76ea47fbaca # action 0.24.0, core 0.23.0
         with:
           command: release
           dry-run: "true"
