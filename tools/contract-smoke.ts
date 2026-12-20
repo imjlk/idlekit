@@ -81,7 +81,7 @@ function pack(): void {
     `${JSON.stringify({ name: "idlekit-tc05-consumer", private: true, type: "module" }, null, 2)}\n`,
   );
   const installed = runCommand(
-    ["npm", "install", "--no-audit", "--no-fund", moneyTarball, coreTarball, "typescript@7.0.2"],
+    ["npm", "install", "--no-audit", "--no-fund", moneyTarball, coreTarball, "typescript@7.1.2"],
     { cwd: consumerDir },
   );
   if (installed.exitCode !== 0) fail("consumer install failed", installed.stdout, installed.stderr);

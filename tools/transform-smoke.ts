@@ -204,7 +204,7 @@ await Bun.write(
   `${JSON.stringify({ name: "idlekit-tc02-consumer", private: true, type: "module" }, null, 2)}\n`,
 );
 const installed = runCommand(
-  ["npm", "install", "--no-audit", "--no-fund", moneyTarball, tarball, "typescript@7.0.2"],
+  ["npm", "install", "--no-audit", "--no-fund", moneyTarball, tarball, "typescript@7.1.2"],
   { cwd: consumerDir },
 );
 if (installed.exitCode !== 0) {

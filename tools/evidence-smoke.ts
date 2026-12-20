@@ -75,7 +75,13 @@ type Step = {
 const steps: Step[] = [];
 const base = join(root, "fixtures", "evidence", "base");
 
-function record(name: string, expected: "zero" | "nonzero", exitCode: number, ok: boolean, detail?: string): void {
+function record(
+  name: string,
+  expected: "zero" | "nonzero",
+  exitCode: number,
+  ok: boolean,
+  detail?: string,
+): void {
   steps.push({ name, expected, exitCode, ok, detail });
   console.error(`${ok ? "ok" : "FAIL"} ${name} exit=${exitCode}`);
   if (!ok && detail) console.error(detail.slice(0, 16000));

@@ -22,12 +22,12 @@ const CONTRACT_GENERATOR = "idlekit.contract-generator" as const;
 const CONTRACT_GENERATOR_VERSION = 1 as const;
 const JSON_SCHEMA_EXPORT = "typia.json.schema" as const;
 const JSON_SCHEMA_DIALECT = "openapi-3.1" as const;
-const TYPIA_VERSION = "15.6.0" as const;
+const TYPIA_VERSION = "15.7.0" as const;
 const SCENARIO_SCHEMA_ID = "https://idlekit.dev/schemas/scenario.v1.schema.json" as const;
 
 /**
  * @evidence docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source ScenarioV1 is the generated structural contract. The registry starts with that id.
- * @evidenceReview docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source #0a63749 The typia 15.6.0 generator still uses ScenarioV1 and OpenAPI 3.1. The registered id remains idlekit.scenario.v1.
+ * @evidenceReview docs/requirements/active/typed-contract-generation.md#req-tc05-typed-contract-single-source #cd5e755 The typia 15.7.0 generator still uses ScenarioV1 and OpenAPI 3.1. The registered id remains idlekit.scenario.v1.
  */
 export const typedContractSingleSource = "idlekit.scenario.v1" as const;
 

@@ -89,7 +89,9 @@ function formatExcludeDropsRoot(pattern: string, rel: string): boolean {
 }
 
 /** Root format config must lint these roots and fail when a file is unformatted. */
-export function formatGateFailures(options?: { tsconfigText?: string; severity?: unknown }): string[] {
+export function formatGateFailures(
+  options?: { tsconfigText?: string; severity?: unknown },
+): string[] {
   const text = options?.tsconfigText ?? readFileSync(join(root, "tsconfig.format.json"), "utf8");
   const failures: string[] = [];
   let plugins: Array<{ transform?: string; configFile?: string; enabled?: boolean }> = [];

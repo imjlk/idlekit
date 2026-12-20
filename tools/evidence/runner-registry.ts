@@ -115,7 +115,8 @@ function valueHoldsRunner(
   const valueAt = cursor;
   while (body[cursor] === "(") cursor = skipSpaceAndComments(body, cursor + 1);
   let alternatives = leaf ? undefined : syntaxAlternatives(body, valueAt);
-  if (!leaf && alternatives === undefined && cursor !== valueAt) alternatives = syntaxAlternatives(body, cursor);
+  if (!leaf && alternatives === undefined && cursor !== valueAt)
+    alternatives = syntaxAlternatives(body, cursor);
   if (alternatives !== undefined) {
     return alternatives.some((branch) => {
       const sameStart = branch === cursor || branch === valueAt;
@@ -325,7 +326,8 @@ function collectRegistrations(
   const stack: { title: string; depth: number }[] = [];
   const aliases: RunnerAlias[] = [];
   const ordinaryFunction = (name: string): boolean =>
-    !isRunnerKind(name) && !aliases.some((entry) => entry.name === name && entry.kind !== undefined);
+    !isRunnerKind(name) &&
+      !aliases.some((entry) => entry.name === name && entry.kind !== undefined);
   const rewritten = new Set<string>();
   const reboundSuites = new Set<string>();
   const forParens: number[] = [];
@@ -410,7 +412,8 @@ function collectRegistrations(
         continue;
       }
       entry.owner = aliasAt(aliases, entry.name);
-      if (entry.evaluation !== "default" && entry.evaluation !== "rest") entry.value = captureDestructuring(entry);
+      if (entry.evaluation !== "default" && entry.evaluation !== "rest")
+        entry.value = captureDestructuring(entry);
     }
     for (const entry of destructuringUpdates.get(index) ?? []) {
       const deferred = entry.evaluation === "default" || entry.evaluation === "rest";
@@ -418,7 +421,12 @@ function collectRegistrations(
       if (!update) continue;
       applyDestructuring(update);
     }
-    if (callArguments.has(index) && !isFunctionValue(body, index) && !readRunnerRef(body, index, aliases) && valueHoldsRunner(body, index, aliases)) {
+    if (
+      callArguments.has(index) &&
+      !isFunctionValue(body, index) &&
+      !readRunnerRef(body, index, aliases) &&
+      valueHoldsRunner(body, index, aliases)
+    ) {
       unresolved.push(readIdentifier(body, index)?.value ?? "argument");
     }
     const annotationEnd = typeAnnotations.get(index);
@@ -672,13 +680,21 @@ function collectRegistrations(
     let assignmentDepth = forParens.length > 0 ? depth + 1 : depth;
     if (alias?.scopeEnd !== undefined) assignmentDepth = alias.depth;
     const assigned = assignmentAt(body, word.end);
-    const bindingAssigned = assigned && !fieldKeys.some(([, start, end]) => index >= start && index < end);
-    if (bindingAssigned && !locallyBound(ranges, word.value, index) && !declaratorInitializer(body, index)) {
+    const bindingAssigned = assigned &&
+      !fieldKeys.some(([, start, end]) => index >= start && index < end);
+    if (
+      bindingAssigned &&
+      !locallyBound(ranges, word.value, index) &&
+      !declaratorInitializer(body, index)
+    ) {
       rewritten.add(word.value);
       reboundSuites.add(word.value);
     }
     if (bindingAssigned && assigned.logical) {
-      const retained = assigned.logical !== "&&" && (alias?.objectRunner === true || alias?.kind !== undefined || alias?.namespace === true);
+      const retained = assigned.logical !== "&&" &&
+        (alias?.objectRunner === true ||
+        alias?.kind !== undefined ||
+        alias?.namespace === true);
       aliases.push({
         name: word.value,
         kind: undefined,
@@ -948,7 +964,11 @@ export function ambiguousSuiteSeparators(bodies: readonly string[]): string[] {
   return found;
 }
 
-export function registersNamedTest(body: string, registeredAs: string, exportName: string): boolean {
+export function registersNamedTest(
+  body: string,
+  registeredAs: string,
+  exportName: string,
+): boolean {
   const parts = registeredAs.split(" > ");
   const title = parts.at(-1);
   if (!title) return false;

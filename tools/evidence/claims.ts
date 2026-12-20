@@ -123,7 +123,9 @@ function referenceFlag(reference: unknown, flag: "requireReview" | "noEvidenceEx
 }
 
 /** The loaded `evidence/graph` rule must be the same object inventory validates. */
-export function graphRuleFailures(rules: { readonly ["evidence/graph"]?: unknown } | undefined): string[] {
+export function graphRuleFailures(
+  rules: { readonly ["evidence/graph"]?: unknown } | undefined,
+): string[] {
   const graphRule = rules?.["evidence/graph"];
   if (!Array.isArray(graphRule) || graphRule[0] !== "error" || graphRule[1] !== evidenceGraph) {
     return ["evidence/graph must load evidenceGraph at error severity"];
