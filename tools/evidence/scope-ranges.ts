@@ -23,7 +23,9 @@ const cache = new Map<string, Ranges>();
 function node(value: unknown): value is SyntaxNode {
   if (value === null || typeof value !== "object") return false;
   const entry = value as Partial<SyntaxNode>;
-  return typeof entry.type === "string" && typeof entry.start === "number" && typeof entry.end === "number";
+  return typeof entry.type === "string" &&
+    typeof entry.start === "number" &&
+    typeof entry.end === "number";
 }
 
 /** Binding patterns contain names on their left sides, never references in defaults or computed keys. */
@@ -34,8 +36,10 @@ function names(pattern: unknown): string[] {
   if (pattern.type === "RestElement") return names(pattern.argument);
   if (pattern.type === "TSParameterProperty") return names(pattern.parameter);
   if (pattern.type === "ObjectProperty") return names(pattern.value);
-  if (pattern.type === "ObjectPattern" && Array.isArray(pattern.properties)) return pattern.properties.flatMap(names);
-  if (pattern.type === "ArrayPattern" && Array.isArray(pattern.elements)) return pattern.elements.flatMap(names);
+  if (pattern.type === "ObjectPattern" && Array.isArray(pattern.properties))
+    return pattern.properties.flatMap(names);
+  if (pattern.type === "ArrayPattern" && Array.isArray(pattern.elements))
+    return pattern.elements.flatMap(names);
   return [];
 }
 
@@ -104,7 +108,10 @@ function collect(source: string): Ranges {
   const bind = (mode: ScopeMode, values: string[], scope: Scope): void => {
     for (const name of values) {
       result[mode].push([name, scope.start, scope.end]);
-      if (name === "undefined" && ["bindings", "parameters", "classes", "functions", "destructuring", "imports"].includes(mode)) {
+      if (
+        name === "undefined" &&
+        ["bindings", "parameters", "classes", "functions", "destructuring", "imports"].includes(mode)
+      ) {
         undefinedBindings.push([name, scope.start, scope.end]);
       }
     }
@@ -114,7 +121,10 @@ function collect(source: string): Ranges {
   };
   const logicalAlternatives = (value: SyntaxNode): unknown[] => {
     let left = value.left;
-    while (node(left) && ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(left.type)) {
+    while (
+      node(left) &&
+      ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(left.type)
+    ) {
       left = left.expression;
     }
     let truthy: boolean | undefined;
@@ -123,7 +133,10 @@ function collect(source: string): Ranges {
       if (["BooleanLiteral", "NumericLiteral", "StringLiteral"].includes(left.type)) {
         truthy = Boolean(left.value);
         nullish = false;
-      } else if (left.type === "NullLiteral" || left.type === "UnaryExpression" && left.operator === "void") {
+      } else if (
+        left.type === "NullLiteral" ||
+        left.type === "UnaryExpression" && left.operator === "void"
+      ) {
         truthy = false;
         nullish = true;
       } else if ([
@@ -148,10 +161,14 @@ function collect(source: string): Ranges {
   const containerReference = (value: unknown): void => {
     if (!node(value)) return;
     let bare = value;
-    while (["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(bare.type) && node(bare.expression)) {
+    while (
+      ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(bare.type) &&
+      node(bare.expression)
+    ) {
       bare = bare.expression;
     }
-    if (bare.type === "Identifier") bind("containerReferences", names(bare), { start: value.start, end: value.end, root: false });
+    if (bare.type === "Identifier")
+      bind("containerReferences", names(bare), { start: value.start, end: value.end, root: false });
     let alternatives: unknown[] = [];
     if (bare.type === "ConditionalExpression") alternatives = [bare.consequent, bare.alternate];
     else if (bare.type === "LogicalExpression") alternatives = logicalAlternatives(bare);
@@ -162,7 +179,10 @@ function collect(source: string): Ranges {
       const branches: SyntaxNode[] = [];
       const leaves = (branch: unknown): void => {
         if (!node(branch)) return;
-        if (["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(branch.type) && node(branch.expression)) {
+        if (
+          ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(branch.type) &&
+          node(branch.expression)
+        ) {
           leaves(branch.expression);
         } else if (branch.type === "ConditionalExpression") {
           leaves(branch.consequent);
@@ -183,15 +203,31 @@ function collect(source: string): Ranges {
     if (!node(value)) return undefined;
     if (value.type === "Identifier" && !computed) return names(value)[0];
     if (value.type === "StringLiteral" && typeof value.value === "string") return value.value;
-    if (value.type === "NumericLiteral" && typeof value.value === "number") return String(value.value);
-    if (value.type === "BigIntLiteral" && (typeof value.value === "string" || typeof value.value === "bigint")) return String(BigInt(value.value));
-    if (value.type === "BooleanLiteral" && typeof value.value === "boolean") return String(value.value);
+    if (value.type === "NumericLiteral" && typeof value.value === "number")
+      return String(value.value);
+    if (
+      value.type === "BigIntLiteral" &&
+      (typeof value.value === "string" ||
+      typeof value.value === "bigint")
+    )
+      return String(BigInt(value.value));
+    if (value.type === "BooleanLiteral" && typeof value.value === "boolean")
+      return String(value.value);
     if (value.type === "NullLiteral") return "null";
     return undefined;
   };
   const prototypeSetter = (value: SyntaxNode): boolean =>
-    value.type === "ObjectProperty" && !value.computed && !value.shorthand && propertyKey(value.key) === "__proto__";
-  const assignmentValues = (pattern: unknown, value: unknown, end: number, opaqueAt: number, deferred = false): void => {
+    value.type === "ObjectProperty" &&
+      !value.computed &&
+      !value.shorthand &&
+      propertyKey(value.key) === "__proto__";
+  const assignmentValues = (
+    pattern: unknown,
+    value: unknown,
+    end: number,
+    opaqueAt: number,
+    deferred = false,
+  ): void => {
     if (!node(pattern)) return;
     if (pattern.type === "Identifier") {
       for (const name of names(pattern)) result.assignments.push({
@@ -203,7 +239,9 @@ function collect(source: string): Ranges {
     } else if (pattern.type === "AssignmentPattern") {
       const globalUndefined = node(value) && value.type === "Identifier" && value.name === "undefined" &&
         !undefinedBindings.some(([, start, until]) => value.start >= start && value.start < until);
-      const missing = value === null || globalUndefined || node(value) && value.type === "UnaryExpression" && value.operator === "void";
+      const missing = value === null ||
+        globalUndefined ||
+        node(value) && value.type === "UnaryExpression" && value.operator === "void";
       const nextValue = missing ? pattern.right : value;
       assignmentValues(pattern.left, nextValue, end, opaqueAt, deferred || missing);
     } else if (pattern.type === "ObjectPattern" && Array.isArray(pattern.properties)) {
@@ -211,7 +249,11 @@ function collect(source: string): Ranges {
       const properties = literal && Array.isArray(value.properties) ? value.properties : [];
       for (const target of pattern.properties) {
         if (!node(target)) continue;
-        if (target.type === "RestElement" && literal && properties.every((entry) => node(entry) && entry.type !== "SpreadElement" && propertyKey(entry.key, entry.computed === true) !== undefined)) {
+        if (
+          target.type === "RestElement" &&
+          literal &&
+          properties.every((entry) => node(entry) && entry.type !== "SpreadElement" && propertyKey(entry.key, entry.computed === true) !== undefined)
+        ) {
           const excluded = pattern.properties.filter(node).filter((entry) =>
             entry.type !== "RestElement",
           );
@@ -271,23 +313,32 @@ function collect(source: string): Ranges {
         const element = literal ? (elements[index] ?? null) : undefined;
         assignmentValues(target, element, end, opaqueAt, deferred);
       });
-    } else for (const name of names(pattern)) result.assignments.push({ name, at: opaqueAt, end, evaluation: "opaque" });
+    } else for (const name of names(pattern))
+      result.assignments.push({ name, at: opaqueAt, end, evaluation: "opaque" });
   };
   const enumValue = (value: unknown): void => {
     if (!node(value)) return;
-    if (value.type === "Identifier" || value.type === "MemberExpression" || value.type === "OptionalMemberExpression") {
+    if (
+      value.type === "Identifier" ||
+      value.type === "MemberExpression" ||
+      value.type === "OptionalMemberExpression"
+    ) {
       result.enumValues.push(["", value.start, value.end]);
-    } else if (value.type.startsWith("TS") || value.type === "ParenthesizedExpression") enumValue(value.expression);
+    } else if (value.type.startsWith("TS") || value.type === "ParenthesizedExpression")
+      enumValue(value.expression);
     else if (value.type === "ConditionalExpression") {
       enumValue(value.consequent);
       enumValue(value.alternate);
     } else if (value.type === "LogicalExpression") {
       enumValue(value.left);
       enumValue(value.right);
-    } else if (value.type === "ArrayExpression" && Array.isArray(value.elements)) value.elements.forEach(enumValue);
+    } else if (value.type === "ArrayExpression" && Array.isArray(value.elements))
+      value.elements.forEach(enumValue);
     else if (value.type === "ObjectExpression" && Array.isArray(value.properties)) {
-      for (const property of value.properties) if (node(property)) enumValue(property.value ?? property.argument);
-    } else if (value.type === "SequenceExpression" && Array.isArray(value.expressions)) enumValue(value.expressions.at(-1));
+      for (const property of value.properties)
+        if (node(property)) enumValue(property.value ?? property.argument);
+    } else if (value.type === "SequenceExpression" && Array.isArray(value.expressions))
+      enumValue(value.expressions.at(-1));
     else if (value.type === "AssignmentExpression") enumValue(value.right);
   };
   const walk = (value: unknown, lexical: Scope, fn: Scope): void => {
@@ -303,8 +354,12 @@ function collect(source: string): Ranges {
     if (value.type === "ObjectProperty") containerReference(value.value);
     if (value.type === "ReturnStatement") containerReference(value.argument);
     if (value.type === "SpreadElement") containerReference(value.argument);
-    if (value.type === "ArrayExpression" && Array.isArray(value.elements)) value.elements.forEach(containerReference);
-    if (["CallExpression", "OptionalCallExpression", "NewExpression"].includes(value.type) && Array.isArray(value.arguments)) {
+    if (value.type === "ArrayExpression" && Array.isArray(value.elements))
+      value.elements.forEach(containerReference);
+    if (
+      ["CallExpression", "OptionalCallExpression", "NewExpression"].includes(value.type) &&
+      Array.isArray(value.arguments)
+    ) {
       for (const argument of value.arguments) {
         if (!node(argument)) continue;
         containerReference(argument);
@@ -313,26 +368,38 @@ function collect(source: string): Ranges {
     }
     if (["ClassProperty", "ClassPrivateProperty", "ClassAccessorProperty"].includes(value.type)) {
       containerReference(value.value);
-      if (!value.computed && node(value.key)) result.fieldKeys.push(["", value.key.start, value.key.end]);
+      if (!value.computed && node(value.key))
+        result.fieldKeys.push(["", value.key.start, value.key.end]);
     }
     if (value.type === "TSTypeAnnotation" || value.type === "TSTypeParameterDeclaration") {
       annotation(value);
       return;
     }
-    if ((value.type === "ImportDeclaration" || value.type === "TSImportEqualsDeclaration" || value.type === "ImportSpecifier") &&
+    if ((value.type === "ImportDeclaration" ||
+      value.type === "TSImportEqualsDeclaration" ||
+      value.type === "ImportSpecifier") &&
         (value.importKind === "type" || value.isTypeOnly === true)) {
       annotation(value);
       return;
     }
-    if (typeDeclarations.has(value.type) || value.type === "TSModuleDeclaration" && value.declare === true) {
+    if (
+      typeDeclarations.has(value.type) ||
+      value.type === "TSModuleDeclaration" && value.declare === true
+    ) {
       annotation(value);
       return;
     }
-    if (value.type === "TSAsExpression" || value.type === "TSSatisfiesExpression" || value.type === "TSTypeAssertion") {
+    if (
+      value.type === "TSAsExpression" ||
+      value.type === "TSSatisfiesExpression" ||
+      value.type === "TSTypeAssertion"
+    ) {
       annotation(value.typeAnnotation);
     }
     if (
-      (value.type === "ObjectMethod" || value.type === "ClassMethod" || value.type === "ClassPrivateMethod") &&
+      (value.type === "ObjectMethod" ||
+        value.type === "ClassMethod" ||
+        value.type === "ClassPrivateMethod") &&
       node(value.key)
     ) {
       const decorators = Array.isArray(value.decorators) ? value.decorators.filter(node) : [];
@@ -344,7 +411,8 @@ function collect(source: string): Ranges {
     if (value.type === "VariableDeclaration" && Array.isArray(value.declarations)) {
       const scope = value.kind === "var" ? fn : lexical;
       for (const declaration of value.declarations) {
-        if (node(declaration) && names(declaration.id).includes("undefined")) undefinedBindings.push(["undefined", scope.start, scope.end]);
+        if (node(declaration) && names(declaration.id).includes("undefined"))
+          undefinedBindings.push(["undefined", scope.start, scope.end]);
         if (node(declaration) && node(declaration.id) &&
             (declaration.id.type === "ObjectPattern" || declaration.id.type === "ArrayPattern")) {
           bind("destructuring", names(declaration.id), { ...scope, start: value.start });
@@ -362,7 +430,12 @@ function collect(source: string): Ranges {
       bind("imports", names(value.local), lexical);
     }
     if (value.type === "TSImportEqualsDeclaration") bind("imports", names(value.id), lexical);
-    if (value.type === "ClassDeclaration" || value.type === "ClassExpression" || value.type === "TSEnumDeclaration" || value.type === "TSModuleDeclaration") {
+    if (
+      value.type === "ClassDeclaration" ||
+      value.type === "ClassExpression" ||
+      value.type === "TSEnumDeclaration" ||
+      value.type === "TSModuleDeclaration"
+    ) {
       const scope = value.type === "ClassExpression" ? own : lexical;
       bind("classes", names(value.id), scope);
       if (!scope.root) bind("bindings", names(value.id), scope);
@@ -444,9 +517,16 @@ function collect(source: string): Ranges {
     walk(program, root, root);
     const pureValue = (value: unknown): boolean => {
       if (!node(value)) return value === null;
-      if (["Identifier", "StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "RegExpLiteral", "FunctionExpression", "ArrowFunctionExpression"].includes(value.type)) return true;
-      if (["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(value.type)) return pureValue(value.expression);
-      if (value.type === "ArrayExpression" && Array.isArray(value.elements)) return value.elements.every(pureValue);
+      if (
+        ["Identifier", "StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "RegExpLiteral", "FunctionExpression", "ArrowFunctionExpression"].includes(value.type)
+      )
+        return true;
+      if (
+        ["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression", "TSTypeAssertion", "ParenthesizedExpression"].includes(value.type)
+      )
+        return pureValue(value.expression);
+      if (value.type === "ArrayExpression" && Array.isArray(value.elements))
+        return value.elements.every(pureValue);
       if (value.type === "ObjectExpression" && Array.isArray(value.properties)) {
         return value.properties.every((entry) => node(entry) && entry.type === "ObjectProperty" &&
           propertyKey(entry.key, entry.computed === true) !== undefined && pureValue(entry.value));

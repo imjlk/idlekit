@@ -114,7 +114,11 @@ export function reporterNameMatches(reported: string, registered: string): boole
  * decide whether an assertion is logically complete. Evidence answers citation
  * coverage. This answers whether the ledger's tests actually ran.
  */
-export function assertExecutedTests(output: string, exitCode: number, names: readonly string[]): string[] {
+export function assertExecutedTests(
+  output: string,
+  exitCode: number,
+  names: readonly string[],
+): string[] {
   const failures: string[] = [];
   if (names.length === 0) fail(failures, "execution ledger has no test names");
   const entries = junitCases(output);

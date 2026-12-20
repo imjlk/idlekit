@@ -112,7 +112,8 @@ export function findBindingEquals(body: string, index: number): number {
   const endsBefore = (from: number, to: number): boolean => {
     if (depth !== 0 || !/[\r\n]/.test(body.slice(from, to))) return false;
     const before = body.slice(index, from).trimEnd();
-    if (!before || /[|&?:]$/.test(before) || /\b(typeof|keyof|readonly|infer)$/.test(before)) return false;
+    if (!before || /[|&?:]$/.test(before) || /\b(typeof|keyof|readonly|infer)$/.test(before))
+      return false;
     const next = readIdentifier(body, to)?.value;
     return next !== undefined && [
       "const", "let", "var", "function", "class", "export", "import", "declare",
@@ -173,7 +174,10 @@ export function findBindingEquals(body: string, index: number): number {
   return -1;
 }
 
-export function assignmentAt(body: string, index: number): { at: number; plain: boolean; logical?: "&&" | "||" | "??" } | undefined {
+export function assignmentAt(
+  body: string,
+  index: number,
+): { at: number; plain: boolean; logical?: "&&" | "||" | "??" } | undefined {
   const cursor = skipSpaceAndComments(body, index);
   const operators = [
     ">>>=",
