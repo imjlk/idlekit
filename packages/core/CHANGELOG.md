@@ -1,5 +1,12 @@
 # @idlekit/core
 
+## 0.12.0 — 2026-12-21
+
+### Minor changes
+
+- [bc21dfab](https://github.com/imjlk/idlekit/commit/bc21dfab54c6c9f69e37294f7e931c946fe183d9) Add optional prestige reset support to `stage-combat@1`, machine-readable zero-reset diagnostics (`NO_PRESTIGE_MODEL` / `NO_RESET_IN_SCAN`) to `analyzePrestigeCycle`, and per-horizon structured `segments` and `skuMix` breakdowns in `idk ltv --sku-catalog` JSON output. — Thanks @imjlk!
+- [4f96748c](https://github.com/imjlk/idlekit/commit/4f96748ce082c4fc0572372767bd4fb01a94303d) Add agentic workflow upgrades: live `method: "metric"` path binding for `idk evaluate --checks`, bundled `skills/idlekit/SKILL.md` and structured JSON CLI error envelopes (`--format json` / `--json`), multi-module (`modules[]`) and tiered step multiplier (`tierMultipliers[]`) progression in `stage-combat@1`, and closed-loop `idk optimize` handoff flags (`--out-scenario`, `--checks`, `--export-ts`). — Thanks @imjlk!
+
 ## 0.11.0 — 2026-12-20
 
 ### Minor changes
