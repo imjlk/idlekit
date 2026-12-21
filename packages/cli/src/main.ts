@@ -36,7 +36,7 @@ import exportGroup from "./commands/groups/export";
 import importGroup from "./commands/groups/import";
 import verifyGroup from "./commands/groups/verify";
 import { CLI_DESCRIPTION, CLI_NAME, CLI_VERSION } from "./cliMeta";
-import { formatCliError, toCliError } from "./errors";
+import { formatCliError, formatCliErrorJson, stripGlobalErrorFlags, toCliError, wantsJsonErrors } from "./errors";
 
 const cli = await createCLI({
   name: CLI_NAME,
@@ -79,10 +79,12 @@ cli.command(importGroup);
 cli.command(verifyGroup);
 
 if (import.meta.main) {
+  const argv = process.argv.slice(2);
   try {
-    await cli.run(process.argv.slice(2));
+    await cli.run(stripGlobalErrorFlags(argv));
   } catch (error) {
-    console.error(formatCliError(toCliError(error)));
+    const cliErr = toCliError(error);
+    console.error(wantsJsonErrors(argv) ? formatCliErrorJson(cliErr) : formatCliError(cliErr));
     process.exitCode = 1;
   }
 }

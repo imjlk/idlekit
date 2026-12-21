@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { createBreakInfinityEngine, createNumberEngine } from "../engine/breakInfinity";
 import { compileScenario } from "../scenario/compile";
 import { createModelRegistry } from "../scenario/registry";
+import { createStrategyRegistry } from "../sim/strategy/registry";
+import type { Strategy } from "../sim/strategy/types";
 import type { ScenarioV1 } from "../scenario/types";
 import { validateScenarioV1 } from "../scenario/validate";
 import { analyzePrestigeCycle } from "../sim/analysis/prestigeCycle";
@@ -12,6 +14,7 @@ import {
   STAGE_COMBAT_MODEL_ID,
   parseStageCombatParams,
   stageCombatDps,
+  stageCombatTierMultiplier,
   stageCombatWaveHp,
   type StageCombatParamsInput,
   type StageCombatVars,
@@ -331,5 +334,118 @@ describe("stage-combat built-in model", () => {
     expect(cycle1.best.intervalSec).toBeGreaterThanOrEqual(120);
     expect(Number(cycle1.best.pointsPerHour)).toBeGreaterThan(0);
     expect(cycle1).toEqual(cycle2);
+  });
+
+  it("supports multi-module upgrades, unlockSector gating, tierMultipliers step jumps, and prestige reset cleanup", () => {
+    const params: StageCombatParamsInput = {
+      economy: {
+        idleIncome: "50",
+        baseIncome: "0",
+        costBase: "100000",
+        costGrowth: 1.2,
+      },
+      dps: { base: "5", perLevelGrowth: 1 },
+      sector: {
+        wavesPerSector: 2,
+        enemyHpBase: "20",
+        enemyHpGrowth: 1.1,
+        rewardBase: "100",
+        rewardGrowth: 1.1,
+        boss: { wave: 2, hpMultiplier: 2, timerSec: 30 },
+        onBossFail: { kind: "soft-rewind", toWave: 1 },
+      },
+      tierMultiplier: 1.5,
+      tierMultipliers: [
+        { minLevel: 2, multiplier: 2 },
+        { minLevel: 5, multiplier: 4 },
+      ],
+      modules: [
+        { id: "railgun", name: "Main Railgun", costBase: "20", costGrowth: 1.2, dpsBase: "10", dpsGrowth: 1.25, maxLevel: 10 },
+        { id: "drone", name: "Drone Bay", costBase: "30", costGrowth: 1.2, dpsBase: "25", dpsGrowth: 1.3, unlockSector: 2 },
+      ],
+      prestige: {
+        requirement: "200",
+        formula: { kind: "root", scale: 1, exponent: 0.5 },
+        multiplierPerPoint: 0.5,
+        minRunSec: 10,
+        minGain: 1,
+        starterCash: "10",
+        keepLevels: 0,
+      },
+    };
+
+    const parsed = parseStageCombatParams(params);
+    expect(stageCombatTierMultiplier(parsed, 0)).toBe(1.5);
+    expect(stageCombatTierMultiplier(parsed, 2)).toBe(3);
+    expect(stageCombatTierMultiplier(parsed, 5)).toBe(6);
+
+    const E = createNumberEngine();
+    // level 0, railgun 2 => totalLevel = 2 => tierMult = 1.5 * 2 = 3; raw = 5 + 10 * 1.25 = 17.5; dps = 52.5
+    expect(stageCombatDps(E, parsed, 0, 1, { railgun: 2 })).toBeCloseTo(52.5, 6);
+
+    // Duplicate module id rejected
+    expect(
+      validateScenarioV1(
+        makeScenario(
+          {
+            modules: [
+              { id: "dup", costBase: "10" },
+              { id: "dup", costBase: "20" },
+            ],
+          },
+          60,
+        ),
+        registry,
+      ).ok,
+    ).toBe(false);
+
+    const strategyRegistry = createStrategyRegistry([
+      {
+        id: "buy-modules",
+        create: <N, U extends string, Vars>(): Strategy<N, U, Vars> => ({
+          id: "buy-modules",
+          decide: (ctx, model, state) => {
+            const list = model.actions(ctx, state);
+            for (const id of ["buy.drone", "buy.railgun"]) {
+              const act = list.find((a) => a.id === id);
+              if (act && act.canApply(ctx, state)) return [{ action: act, bulkSize: 1 }];
+            }
+            return [];
+          },
+        }),
+      },
+    ]);
+    const scenario = {
+      ...makeScenario(params, 60),
+      strategy: { id: "buy-modules" },
+    };
+    const compiled = compileScenario<number, string, StageCombatVars>({
+      E,
+      scenario,
+      registry,
+      strategyRegistry,
+    });
+    const actions = compiled.model.actions(compiled.ctx, compiled.initial);
+    const droneAction = actions.find((a) => a.id === "buy.drone")!;
+    const railgunAction = actions.find((a) => a.id === "buy.railgun")!;
+    expect(droneAction).toBeDefined();
+    expect(railgunAction).toBeDefined();
+    // At sector 1, drone is locked (unlockSector: 2)
+    expect(droneAction.canApply(compiled.ctx, compiled.initial)).toBe(false);
+
+    const run1 = runScenario(compiled);
+    const run2 = runScenario(compiled);
+    expect(run1.end).toEqual(run2.end);
+    expect(run1.end.vars.moduleLevels?.railgun ?? 0).toBeGreaterThan(0);
+    expect(run1.end.vars.sector ?? 1).toBeGreaterThanOrEqual(2);
+    expect(run1.end.vars.moduleLevels?.drone ?? 0).toBeGreaterThan(0);
+
+    // Prestige reset clears moduleLevels cleanly and awards points
+    const resetAction = compiled.model.actions(compiled.ctx, run1.end).find((a) => a.kind === "prestige")!;
+    expect(resetAction.canApply(compiled.ctx, run1.end)).toBe(true);
+    const afterReset = resetAction.apply(compiled.ctx, run1.end);
+    expect(afterReset.prestige.count).toBe(1);
+    expect(afterReset.vars.moduleLevels).toBeUndefined();
+    expect(afterReset.vars.sector).toBe(1);
   });
 });

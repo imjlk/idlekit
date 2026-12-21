@@ -1,6 +1,12 @@
 import { cli } from "./main";
-import { formatCliError, toCliError } from "./errors";
+import { formatCliError, formatCliErrorJson, stripGlobalErrorFlags, toCliError, wantsJsonErrors } from "./errors";
 
 // A dedicated executable entry avoids relying on import.meta.main after bundling.
-try { await cli.run(process.argv.slice(2)); }
-catch (error) { console.error(formatCliError(toCliError(error))); process.exitCode = 1; }
+const argv = process.argv.slice(2);
+try {
+  await cli.run(stripGlobalErrorFlags(argv));
+} catch (error) {
+  const cliErr = toCliError(error);
+  console.error(wantsJsonErrors(argv) ? formatCliErrorJson(cliErr) : formatCliError(cliErr));
+  process.exitCode = 1;
+}

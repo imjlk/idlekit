@@ -216,3 +216,38 @@ export function formatCliError(error: CliError): string {
   }
   return lines.join("\n");
 }
+
+export function wantsJsonErrors(argv: readonly string[]): boolean {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--json" || arg === "--error-format=json") return true;
+    if (arg === "--error-format" && argv[i + 1] === "json") return true;
+  }
+  return false;
+}
+
+export function stripGlobalErrorFlags(argv: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "--json" || arg === "--error-format=json" || arg === "--error-format=text") continue;
+    if (arg === "--error-format" && (argv[i + 1] === "json" || argv[i + 1] === "text")) {
+      i += 1;
+      continue;
+    }
+    out.push(arg);
+  }
+  return out;
+}
+
+export function formatCliErrorJson(error: CliError): string {
+  return JSON.stringify({
+    ok: false,
+    error: {
+      code: error.code,
+      message: error.message,
+      ...(error.hint ? { hint: error.hint } : {}),
+      ...(error.detail ? { detail: error.detail } : {}),
+    },
+  });
+}

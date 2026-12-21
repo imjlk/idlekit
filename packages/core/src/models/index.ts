@@ -69,12 +69,18 @@ export {
   parseStageCombatParams,
   stageCombatDps,
   stageCombatGlobalWaveIndex,
+  stageCombatModuleSchema,
   stageCombatParamsSchema,
+  stageCombatTierMultiplier,
+  stageCombatTierStepSchema,
   stageCombatVarsSchema,
   stageCombatWaveHp,
   stageCombatWaveReward,
+  type StageCombatModule,
+  type StageCombatModuleInput,
   type StageCombatParams,
   type StageCombatParamsInput,
+  type StageCombatTierStep,
   type StageCombatVars,
 } from "./stageCombat";
 export { BuiltinModelRangeError } from "./shared";
