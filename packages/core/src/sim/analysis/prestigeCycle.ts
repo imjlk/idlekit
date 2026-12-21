@@ -5,6 +5,16 @@ import { assertHorizonReached, type CompiledScenario } from "../types";
 
 export type PrestigeCycleObjective = "netWorthPerHour" | "pointsPerHour";
 
+export type PrestigeCycleDiagnosticCode = "OK" | "NO_PRESTIGE_MODEL" | "NO_RESET_IN_SCAN";
+
+export type PrestigeCycleDiagnostic = Readonly<{
+  code: PrestigeCycleDiagnosticCode;
+  hasPrestigeSupport: boolean;
+  resettingIntervals: number;
+  totalIntervals: number;
+  message: string;
+}>;
+
 export type PrestigeCycleRow = Readonly<{
   intervalSec: number;
   cycles: number;
@@ -37,9 +47,17 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
   horizonSec: number;
   cycles: number;
   objective: PrestigeCycleObjective;
-}): Readonly<{ best: PrestigeCycleRow; rows: PrestigeCycleRow[]; warnings: readonly string[] }> {
+}): Readonly<{
+  best: PrestigeCycleRow;
+  rows: PrestigeCycleRow[];
+  warnings: readonly string[];
+  diagnostic: PrestigeCycleDiagnostic;
+}> {
   const rows: PrestigeCycleRow[] = [];
   const rowHasReset: boolean[] = [];
+  let sawPrestigeAction = args.scenario.model
+    .actions(args.scenario.ctx, args.scenario.initial)
+    .some((action) => action.kind === "prestige");
   const { fromSec, toSec, stepSec } = args.scan;
   // `interval += stepSec` never ends for a step <= 0, or once the step is below an ulp of the interval.
   if (
@@ -106,6 +124,7 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
       : constraintsWithAnchor(args.scenario.constraints, lastResetT);
     const ctx = constraints ? { ...args.scenario.ctx, constraints } : args.scenario.ctx;
     const resetActions = args.scenario.model.actions(ctx, run.end).filter((action) => action.kind === "prestige");
+    if (resetActions.length > 0) sawPrestigeAction = true;
     const ready = (constraints?.maxActionsPerStep ?? 1) >= 1 && decidePrestigeCooldown({
       nowT: run.end.t,
       minIntervalSec: constraints?.minPrestigeIntervalSec,
@@ -165,5 +184,33 @@ export function analyzePrestigeCycle<N, U extends string, Vars>(args: {
     throw new Error(`analyzePrestigeCycle has no finite ${args.objective} to rank`);
   }
 
-  return { best, rows, warnings: legacyPrestigeCycleWarnings };
+  const hasPrestigeSupport = Boolean(args.scenario.model.prestige) || sawPrestigeAction;
+  const diagnostic: PrestigeCycleDiagnostic =
+    resettingRows.length > 0
+      ? {
+          code: "OK",
+          hasPrestigeSupport: true,
+          resettingIntervals: resettingRows.length,
+          totalIntervals: rows.length,
+          message: `${resettingRows.length}/${rows.length} scanned intervals unlocked or committed at least one prestige reset.`,
+        }
+      : !hasPrestigeSupport
+        ? {
+            code: "NO_PRESTIGE_MODEL",
+            hasPrestigeSupport: false,
+            resettingIntervals: 0,
+            totalIntervals: rows.length,
+            message:
+              "Scenario model exposes neither a prestige spec nor any prestige reset action; all scanned intervals produced 0 resets and best is a fallback row.",
+          }
+        : {
+            code: "NO_RESET_IN_SCAN",
+            hasPrestigeSupport: true,
+            resettingIntervals: 0,
+            totalIntervals: rows.length,
+            message:
+              "No scanned interval unlocked or committed a prestige reset within the scan range; best is a 0-reset fallback row.",
+          };
+
+  return { best, rows, warnings: legacyPrestigeCycleWarnings, diagnostic };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createNumberEngine } from "../../engine/breakInfinity";
 import type { CompiledScenario } from "../types";
-import { analyzePrestigeCycle } from "./prestigeCycle";
+import { analyzePrestigeCycle, legacyPrestigeCycleWarnings } from "./prestigeCycle";
 
 function makeScenario(maxSteps?: number): CompiledScenario<number, "COIN", Record<string, unknown>> {
   const E = createNumberEngine();
@@ -258,5 +258,60 @@ describe("analyzePrestigeCycle 0-reset interval exclusion", () => {
     });
     expect(out.best.intervalSec).toBe(601);
     expect(out.best.pointsPerHour).toBe("0");
+    expect(out.diagnostic.code).toBe("OK");
+    expect(out.warnings).toEqual(legacyPrestigeCycleWarnings);
+  });
+
+  it("emits NO_PRESTIGE_MODEL diagnostic and warning when model has no prestige support", () => {
+    const base = makeScenario();
+    const out = analyzePrestigeCycle({
+      scenario: base,
+      scan: { fromSec: 300, toSec: 600, stepSec: 300 },
+      horizonSec: 1200,
+      cycles: 5,
+      objective: "netWorthPerHour",
+    });
+    expect(out.diagnostic.code).toBe("NO_PRESTIGE_MODEL");
+    expect(out.diagnostic.hasPrestigeSupport).toBe(false);
+    expect(out.diagnostic.resettingIntervals).toBe(0);
+    expect(out.diagnostic.totalIntervals).toBe(2);
+    expect(out.warnings).toEqual(legacyPrestigeCycleWarnings);
+    expect(out.diagnostic.message).toContain("neither a prestige spec");
+  });
+
+  it("emits NO_RESET_IN_SCAN diagnostic and warning when prestige model unlocks no reset in scan range", () => {
+    const base = makeScenario();
+    const scenario: typeof base = {
+      ...base,
+      model: {
+        ...base.model,
+        actions: () => [
+          {
+            id: "prestige.reset",
+            kind: "prestige",
+            canApply: (_ctx, s) => s.t >= 3600,
+            cost: () => null,
+            apply: (_ctx, s) => s,
+          },
+        ],
+        prestige: {
+          pointsFrom: (ctx) => ctx.E.from(1),
+          multiplierFrom: (ctx) => ctx.E.from(1),
+          resetState: (_ctx, s) => s,
+        },
+      },
+    };
+    const out = analyzePrestigeCycle({
+      scenario,
+      scan: { fromSec: 300, toSec: 600, stepSec: 300 },
+      horizonSec: 1200,
+      cycles: 5,
+      objective: "pointsPerHour",
+    });
+    expect(out.diagnostic.code).toBe("NO_RESET_IN_SCAN");
+    expect(out.diagnostic.hasPrestigeSupport).toBe(true);
+    expect(out.diagnostic.resettingIntervals).toBe(0);
+    expect(out.warnings).toEqual(legacyPrestigeCycleWarnings);
+    expect(out.diagnostic.message).toContain("No scanned interval");
   });
 });

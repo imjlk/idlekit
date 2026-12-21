@@ -131,6 +131,21 @@ describe("idk ltv --sku-catalog", () => {
       expect(enriched.skuCatalog.blendedPayerArppu).toBeCloseTo(14800, 6);
       expect(enriched.skuCatalog.gachaExpected).toHaveLength(1);
       expect(enriched.skuCatalog.gachaExpected[0].expectedPullsSingle).toBeGreaterThan(1);
+      // Every horizon entry carries structured per-horizon segment and skuMix breakdown
+      expect(enriched.horizons).toHaveLength(2);
+      for (const [idx, expectedDays] of [
+        [0, 7],
+        [1, 30],
+      ] as const) {
+        const hSku = enriched.horizons[idx].sku;
+        expect(hSku.currency).toBe("KRW");
+        expect(hSku.horizonDays).toBe(expectedDays);
+        expect(hSku.blendedPayerArppu).toBeCloseTo(14800, 6);
+        expect(hSku.segments).toHaveLength(2);
+        expect(hSku.segments.map((s: { id: string }) => s.id)).toEqual(["dolphin", "whale"]);
+        expect(hSku.skuMix.bySku).toHaveLength(2);
+        expect(hSku.skuMix.byKind).toHaveLength(2);
+      }
 
       const withFlagMd = runIdk([
         "ltv",

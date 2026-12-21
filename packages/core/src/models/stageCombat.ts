@@ -1,8 +1,15 @@
 import { z } from "zod";
 import type { Engine } from "../engine/types";
 import { defineModelFactory, type ModelFactory } from "../scenario/registry";
-import type { Model, SimContext, SimState } from "../sim/types";
+import type { Action, Model, PrestigeSpec, SimContext, SimState } from "../sim/types";
 import { createGeneratorCore, exponentialParamsSchema, type ExponentialVars } from "./exponential";
+import {
+  PRESTIGE_RESET_ACTION_ID,
+  prestigeMultiplierFor,
+  prestigePointsFor,
+  prestigeRulesSchema,
+  type PrestigeRules,
+} from "./prestige";
 import {
   amountOf,
   countOf,
@@ -83,6 +90,7 @@ export const stageCombatParamsSchema = z.object({
   dps: stageCombatDpsSchema.default(stageCombatDpsSchema.parse({})),
   sector: stageCombatSectorSchema.default(stageCombatSectorSchema.parse({})),
   tierMultiplier: z.number().finite().positive().default(1),
+  prestige: prestigeRulesSchema.optional(),
 });
 
 export type StageCombatParams = z.output<typeof stageCombatParamsSchema>;
@@ -99,6 +107,10 @@ export const stageCombatVarsSchema = z
     rewinds: z.number().int().nonnegative().default(0),
     sectorsCleared: z.number().int().nonnegative().default(0),
     wavesCleared: z.number().int().nonnegative().default(0),
+    /** `t` at which the current run started. Missing means the scenario start, which counts as `0`. */
+    runStartT: z.number().finite().nonnegative().default(0),
+    /** Levels kept by the last prestige reset. Their price is excluded from the next run's gain measure. */
+    keptLevels: z.number().int().nonnegative().default(0),
   })
   .partial();
 
@@ -112,6 +124,8 @@ export type StageCombatVars = ExponentialVars &
     rewinds?: number;
     sectorsCleared?: number;
     wavesCleared?: number;
+    runStartT?: number;
+    keptLevels?: number;
   }>;
 
 export function parseStageCombatParams(raw: unknown): StageCombatParams {
@@ -185,6 +199,88 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
 ): Model<N, U, Vars> {
   const p = parseStageCombatParams(rawParams);
   const core = createGeneratorCore(STAGE_COMBAT_MODEL_ID, p.economy);
+  const prestigeRules: PrestigeRules | undefined = p.prestige;
+
+  const runStartOf = (state: SimState<N, U, Vars>): number => {
+    const raw = Number((state.vars as StageCombatVars | undefined)?.runStartT ?? 0);
+    return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+  };
+
+  const keptOf = (state: SimState<N, U, Vars>): number => {
+    const raw = Number((state.vars as StageCombatVars | undefined)?.keptLevels ?? 0);
+    return Number.isInteger(raw) && raw > 0 ? Math.min(raw, core.levelOf(state)) : 0;
+  };
+
+  const runWorth = (ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>): N => {
+    const kept = keptOf(state);
+    const bought = core.price(ctx.E, kept, core.levelOf(state) - kept);
+    return finiteAmount(ctx.E, ctx.E.add(state.wallet.money.amount, bought), STAGE_COMBAT_MODEL_ID, "netWorth");
+  };
+
+  const gainAt = (ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>, rules: PrestigeRules): N =>
+    prestigePointsFor(ctx.E, rules, runWorth(ctx, state));
+
+  const prestigeReady = (ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>, rules: PrestigeRules): boolean => {
+    if (state.t - runStartOf(state) < rules.minRunSec) return false;
+    return ctx.E.cmp(gainAt(ctx, state, rules), ctx.E.from(rules.minGain)) >= 0;
+  };
+
+  const buildResetState = (
+    ctx: SimContext<N, U, Vars>,
+    state: SimState<N, U, Vars>,
+    gained: N,
+    rules: PrestigeRules,
+  ): SimState<N, U, Vars> => {
+    const E = ctx.E;
+    const starter = amountOf(E, rules.starterCash, STAGE_COMBAT_MODEL_ID, "prestige.starterCash");
+    const kept = Math.min(rules.keepLevels, core.levelOf(state));
+    const nextPoints = finiteAmount(E, E.add(state.prestige.points, gained), STAGE_COMBAT_MODEL_ID, "prestige points");
+    const { enemyHpRemaining: _hp, bossTimerRemaining: _timer, ...restVars } = (state.vars ?? {}) as StageCombatVars;
+    const nextVars: StageCombatVars = {
+      ...restVars,
+      level: kept,
+      sector: 1,
+      wave: 1,
+      bossFails: 0,
+      rewinds: 0,
+      sectorsCleared: 0,
+      wavesCleared: 0,
+      runStartT: state.t,
+      keptLevels: kept,
+    };
+    return {
+      ...state,
+      wallet: {
+        ...state.wallet,
+        money: { ...state.wallet.money, amount: starter },
+        bucket: E.zero(),
+      },
+      maxMoneyEver: { ...state.maxMoneyEver, amount: starter },
+      prestige: {
+        count: Number(state.prestige.count ?? 0) + 1,
+        points: nextPoints,
+        multiplier: prestigeMultiplierFor(E, rules, nextPoints),
+      },
+      vars: nextVars as Vars,
+    };
+  };
+
+  const resetAction = (ctx: SimContext<N, U, Vars>, rules: PrestigeRules): Action<N, U, Vars> => ({
+    id: PRESTIGE_RESET_ACTION_ID,
+    kind: "prestige",
+    label: "Prestige Reset",
+    canApply: (_ctx, state) => prestigeReady(ctx, state, rules),
+    cost: () => null,
+    apply: (applyCtx, state) => buildResetState(applyCtx, state, gainAt(applyCtx, state, rules), rules),
+  });
+
+  const prestigeSpec: PrestigeSpec<N, U, Vars> | undefined = prestigeRules
+    ? {
+        pointsFrom: (ctx, state) => gainAt(ctx, state, prestigeRules),
+        multiplierFrom: (ctx, points) => prestigeMultiplierFor(ctx.E, prestigeRules, points),
+        resetState: (ctx, state, gained) => buildResetState(ctx, state, gained, prestigeRules),
+      }
+    : undefined;
 
   return {
     id: STAGE_COMBAT_MODEL_ID,
@@ -364,8 +460,10 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
     },
 
     actions(ctx: SimContext<N, U, Vars>) {
-      return [core.buyAction(ctx)];
+      return prestigeRules ? [core.buyAction(ctx), resetAction(ctx, prestigeRules)] : [core.buyAction(ctx)];
     },
+
+    ...(prestigeSpec ? { prestige: prestigeSpec } : {}),
 
     netWorth(ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>) {
       const invested = core.investedValue(ctx.E, core.levelOf(state));
@@ -391,6 +489,17 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
       const nextRewinds = countOf((next.vars as StageCombatVars | undefined)?.rewinds);
       if (prevRewinds === 0 && nextRewinds > 0) {
         out.push(`${STAGE_COMBAT_MODEL_ID}.first-rewind`);
+      }
+      if (prestigeRules) {
+        const dt = typeof ctx.stepSec === "number" && Number.isFinite(ctx.stepSec) && ctx.stepSec > 0 ? ctx.stepSec : 0;
+        const nextAtEnd = dt > 0 ? { ...next, t: next.t + dt } : next;
+        if (
+          next.prestige.count === prev.prestige.count &&
+          !prestigeReady(ctx, prev, prestigeRules) &&
+          prestigeReady(ctx, nextAtEnd, prestigeRules)
+        ) {
+          out.push("prestige.reset-available");
+        }
       }
       return out;
     },

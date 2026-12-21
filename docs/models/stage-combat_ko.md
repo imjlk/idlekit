@@ -17,10 +17,11 @@ params 스키마: [stage-combat.params.v1.schema.json](../schemas/models/stage-c
   - `boss`: `{ wave, hpMultiplier, timerSec }` (`boss.wave <= wavesPerSector` 필수).
   - `onBossFail`: `{ kind: "soft-rewind", toWave }` (보스 타이머 초과 시 현재 섹터의 `toWave`로 되감기).
 - `tierMultiplier`: 선택적 양수 DPS 배율(기본 `1`).
+- `prestige`: 선택적 프레스티지 규칙 블록(`requirement`, `formula`, `multiplierPerPoint`, `multiplierMode`, `minRunSec`, `minGain`, `starterCash`, `keepLevels`). 생략하면 리셋 액션이 노출되지 않으며, 설정하면 `prestige.reset`(kind `prestige`)과 `Model.prestige`를 노출해 리셋 시 지갑·레벨(`keepLevels` 초과분)·전투 상태(`sector`, `wave`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`)를 초기화하고 누적 프레스티지 포인트와 `prestige.multiplier`를 DPS 및 보상에 반영한다.
 
 ## 상태 변수(`vars`)
 
-- `level`, `sector`, `wave`, `enemyHpRemaining`, `bossTimerRemaining`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`.
+- `level`, `sector`, `wave`, `enemyHpRemaining`, `bossTimerRemaining`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`, `runStartT`, `keptLevels`.
 
 Node.js and browser runtimes are not part of the v1 compatibility contract.
 

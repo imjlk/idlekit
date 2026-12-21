@@ -8,6 +8,7 @@ import {
   validateScenarioV1,
   type CompiledScenario,
   type ScenarioV1,
+  type SkuCatalogHorizonReport,
   type SkuCatalogReport,
 } from "@idlekit/core";
 import { resolve } from "path";
@@ -192,7 +193,7 @@ export function buildGuardrailKpi(args: {
 }
 
 export type LtvRow = Readonly<{
-  sku?: Readonly<{ currency: string; blendedPayerArppu: number }>;
+  sku?: SkuCatalogHorizonReport;
   horizon: string;
   seconds: number;
   segmentSec: number;
@@ -626,10 +627,19 @@ export default defineCommand({
         const report = evaluateSkuCatalog(catalog, longest.seconds / 86400);
         skuCatalog = { ...report, contentHash };
         horizons = analysis.horizons.map((row) => {
-          const { currency, blendedPayerArppu } = row === longest
+          const horizonReport = row === longest
             ? report
             : evaluateSkuCatalog({ ...catalog, gacha: undefined }, row.seconds / 86400);
-          return { ...row, sku: { currency, blendedPayerArppu } };
+          return {
+            ...row,
+            sku: {
+              currency: horizonReport.currency,
+              horizonDays: horizonReport.horizonDays,
+              blendedPayerArppu: horizonReport.blendedPayerArppu,
+              segments: horizonReport.segments,
+              skuMix: horizonReport.skuMix,
+            },
+          };
         });
       } catch (error) {
         throw cliError("CLI_USAGE", `Cannot evaluate --sku-catalog: ${error instanceof Error ? error.message : String(error)}`);
