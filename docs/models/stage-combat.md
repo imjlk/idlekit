@@ -16,12 +16,14 @@ Params schema: [stage-combat.params.v1.schema.json](../schemas/models/stage-comb
   - `rewardBase`, `rewardGrowth`: wave clear reward curve credited to the wallet (scaled by `prestige.multiplier`).
   - `boss`: `{ wave, hpMultiplier, timerSec }` (must satisfy `boss.wave <= wavesPerSector`).
   - `onBossFail`: `{ kind: "soft-rewind", toWave }` (on boss timer expiry, rewinds to `toWave` within the current sector).
-- `tierMultiplier`: optional positive DPS multiplier (default `1`).
+- `tierMultiplier`: optional positive base DPS multiplier (default `1`).
+- `tierMultipliers`: optional array of `{ minLevel, multiplier }` step multipliers applied on top of `tierMultiplier` using the highest reached `minLevel` against total level (`level + sum(moduleLevels)`).
+- `modules`: optional array of independent ship/unit upgrade modules `{ id, name?, costBase, costGrowth, dpsBase, dpsGrowth, maxLevel?, unlockSector? }`. Each module exposes its own `buy.<moduleId>` action, gates upgrades behind `unlockSector`, adds `dpsBase * dpsGrowth^(moduleLevel - 1)` to raw DPS when upgraded, and counts toward net worth / prestige run worth.
 - `prestige`: optional prestige rules block (`requirement`, `formula`, `multiplierPerPoint`, `multiplierMode`, `minRunSec`, `minGain`, `starterCash`, `keepLevels`). When omitted, no reset action is exposed; when provided, `stage-combat` exposes `prestige.reset` (kind `prestige`) and `Model.prestige`, resetting run wallet, level (above `keepLevels`), and combat progression (`sector`, `wave`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`) while accumulating prestige points and scaling DPS/rewards by `prestige.multiplier`.
 
 ## State variables (`vars`)
 
-- `level`, `sector`, `wave`, `enemyHpRemaining`, `bossTimerRemaining`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`, `runStartT`, `keptLevels`.
+- `level`, `sector`, `wave`, `enemyHpRemaining`, `bossTimerRemaining`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`, `runStartT`, `keptLevels`, `moduleLevels`.
 
 Node.js and browser runtimes are not part of the v1 compatibility contract.
 

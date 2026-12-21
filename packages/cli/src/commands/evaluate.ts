@@ -1,8 +1,6 @@
 import { defineCommand, option } from "../runtime/command";
 import {
   evaluateBalanceChecks,
-  parseBalanceCheckRequest,
-  parseFailOn,
   renderBalanceCheckMarkdown,
   runElapsedSec,
   runScenario,
@@ -10,6 +8,7 @@ import {
   validateScenarioV1,
   type BalanceCheckReportV1,
 } from "@idlekit/core";
+import { bindLiveBalanceObservations, loadBalanceCheckRequest } from "../lib/liveBalanceChecks";
 import { experienceDecisionHints, renderDecisionHints, type DecisionHints } from "../lib/decisionHints";
 import { resolve } from "path";
 import { z } from "zod";
@@ -32,7 +31,7 @@ import {
 } from "../lib/experience";
 import { prepareResolvedRun, workflowRunHash } from "../lib/runConfiguration";
 import { readScenarioFile } from "../io/readScenario";
-import { ensureDir, readJsonFile, writeTextFile } from "../runtime/bun";
+import { ensureDir, writeTextFile } from "../runtime/bun";
 
 const strategySchema = z.string().min(1).optional();
 const sessionPatternSchema = z
@@ -127,25 +126,9 @@ function renderEvaluateMarkdown(output: Record<string, any>, unitCode: string, h
   return sections.join("\n");
 }
 
-async function loadBalanceChecks(flags: Pick<EvaluateFlags, "checks" | "fail-on">): Promise<BalanceCheckReportV1 | null> {
+async function loadBalanceCheckSpec(flags: Pick<EvaluateFlags, "checks" | "fail-on">) {
   if (!flags.checks) return null;
-  const failOn = parseFailOn(flags["fail-on"]);
-  if (!failOn) {
-    throw usageError("--fail-on must list error, warn, inconclusive, or unsupported");
-  }
-  const path = resolve(process.cwd(), flags.checks);
-  let raw: unknown;
-  try {
-    raw = await readJsonFile<unknown>(path);
-  } catch (error) {
-    // An unreadable or non-JSON check file is a usage error, like a structurally invalid one.
-    throw usageError(`Invalid balance checks: cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  const parsed = parseBalanceCheckRequest(raw);
-  if (!parsed.ok) {
-    throw usageError(`Invalid balance checks: ${parsed.issues.join("; ")}`);
-  }
-  return evaluateBalanceChecks({ ...parsed.request, failOn });
+  return loadBalanceCheckRequest(flags.checks, flags["fail-on"]);
 }
 
 async function emitBalanceChecks(flags: Pick<EvaluateFlags, "format">, report: BalanceCheckReportV1): Promise<void> {
@@ -202,10 +185,11 @@ export default defineCommand({
     }),
   },
   async handler({ flags, positional }) {
-    const balance = await loadBalanceChecks(flags);
+    const balanceSpec = await loadBalanceCheckSpec(flags);
     const scenarioPath = positional[0];
     if (!scenarioPath) {
-      if (!balance) throw usageError("Usage: idk evaluate <scenario> [--checks <file>] [--out-dir <path>]");
+      if (!balanceSpec) throw usageError("Usage: idk evaluate <scenario> [--checks <file>] [--out-dir <path>]");
+      const balance = evaluateBalanceChecks({ ...balanceSpec.request, failOn: balanceSpec.failOn });
       await emitBalanceChecks(flags, balance);
       if (balance.exitCode === 2) process.exit(2);
       return;
@@ -418,6 +402,39 @@ export default defineCommand({
       experience: resolve(process.cwd(), flags["out-dir"] ?? ".", "experience.json"),
       ltv: resolve(process.cwd(), flags["out-dir"] ?? ".", "ltv.json"),
     };
+
+    const liveSources = {
+      simulate: {
+        ...simulate,
+        prestige: {
+          count: simulateRun.end.prestige.count,
+          points: E.toString(simulateRun.end.prestige.points),
+          multiplier: E.toString(simulateRun.end.prestige.multiplier),
+        },
+        endState: {
+          t: simulateRun.end.t,
+          wallet: { money: E.toString(simulateRun.end.wallet.money.amount) },
+          prestige: {
+            count: simulateRun.end.prestige.count,
+            points: E.toString(simulateRun.end.prestige.points),
+            multiplier: E.toString(simulateRun.end.prestige.multiplier),
+          },
+          vars: simulateRun.end.vars,
+        },
+      },
+      experience,
+      ltv,
+    };
+    const balance: BalanceCheckReportV1 | null = balanceSpec
+      ? evaluateBalanceChecks({
+          ...bindLiveBalanceObservations(balanceSpec.request, liveSources, {
+            scenarioVersion: valid.scenario.meta?.id,
+            engineId: prepared.engine.effectiveId,
+            seed: String(seed),
+          }),
+          failOn: balanceSpec.failOn,
+        })
+      : null;
 
     // A blocking balance gate makes the workflow unsuccessful, matching the exit code 2 below.
     const output = {

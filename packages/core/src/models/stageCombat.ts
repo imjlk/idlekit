@@ -41,6 +41,30 @@ const stageCombatOnBossFailSchema = z.object({
   toWave: z.number().int().positive().default(1),
 });
 
+export const stageCombatModuleSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^[a-zA-Z0-9_-]+$/, "module id must use only letters, digits, _ or -"),
+  name: z.string().min(1).optional(),
+  costBase: positiveAmount("modules[].costBase"),
+  costGrowth: growthFactor.default(1.15),
+  dpsBase: nonNegativeAmount.default("0"),
+  dpsGrowth: growthFactor.default(1.12),
+  maxLevel: z.number().int().nonnegative().optional(),
+  unlockSector: z.number().int().positive().default(1),
+});
+
+export type StageCombatModule = z.output<typeof stageCombatModuleSchema>;
+export type StageCombatModuleInput = z.input<typeof stageCombatModuleSchema>;
+
+export const stageCombatTierStepSchema = z.object({
+  minLevel: z.number().int().nonnegative(),
+  multiplier: z.number().finite().positive(),
+});
+
+export type StageCombatTierStep = z.output<typeof stageCombatTierStepSchema>;
+
 const stageCombatSectorSchema = z
   .object({
     wavesPerSector: z.number().int().positive().default(10),
@@ -85,13 +109,32 @@ const stageCombatSectorSchema = z
  * - Clearing a wave grants `rewardBase * rewardGrowth^globalWaveIndex * prestige.multiplier` directly to the wallet.
  * - Failing a boss wave timer triggers a deterministic Soft Rewind to `onBossFail.toWave` within the current sector.
  */
-export const stageCombatParamsSchema = z.object({
-  economy: exponentialParamsSchema.default(exponentialParamsSchema.parse({})),
-  dps: stageCombatDpsSchema.default(stageCombatDpsSchema.parse({})),
-  sector: stageCombatSectorSchema.default(stageCombatSectorSchema.parse({})),
-  tierMultiplier: z.number().finite().positive().default(1),
-  prestige: prestigeRulesSchema.optional(),
-});
+export const stageCombatParamsSchema = z
+  .object({
+    economy: exponentialParamsSchema.default(exponentialParamsSchema.parse({})),
+    dps: stageCombatDpsSchema.default(stageCombatDpsSchema.parse({})),
+    sector: stageCombatSectorSchema.default(stageCombatSectorSchema.parse({})),
+    tierMultiplier: z.number().finite().positive().default(1),
+    tierMultipliers: z.array(stageCombatTierStepSchema).optional(),
+    modules: z.array(stageCombatModuleSchema).optional(),
+    prestige: prestigeRulesSchema.optional(),
+  })
+  .superRefine((params, ctx) => {
+    if (params.modules) {
+      const seen = new Set<string>();
+      for (let i = 0; i < params.modules.length; i += 1) {
+        const id = params.modules[i]!.id;
+        if (seen.has(id)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["modules", i, "id"],
+            message: `duplicate module id: ${id}`,
+          });
+        }
+        seen.add(id);
+      }
+    }
+  });
 
 export type StageCombatParams = z.output<typeof stageCombatParamsSchema>;
 export type StageCombatParamsInput = z.input<typeof stageCombatParamsSchema>;
@@ -111,6 +154,8 @@ export const stageCombatVarsSchema = z
     runStartT: z.number().finite().nonnegative().default(0),
     /** Levels kept by the last prestige reset. Their price is excluded from the next run's gain measure. */
     keptLevels: z.number().int().nonnegative().default(0),
+    /** Optional per-module upgrade levels when `params.modules` is configured. */
+    moduleLevels: z.record(z.string(), z.number().int().nonnegative()).optional(),
   })
   .partial();
 
@@ -126,6 +171,7 @@ export type StageCombatVars = ExponentialVars &
     wavesCleared?: number;
     runStartT?: number;
     keptLevels?: number;
+    moduleLevels?: Readonly<Record<string, number>>;
   }>;
 
 export function parseStageCombatParams(raw: unknown): StageCombatParams {
@@ -137,12 +183,63 @@ export function stageCombatGlobalWaveIndex(sector: number, wave: number, wavesPe
   return safeCount((Math.max(1, sector) - 1) * wavesPerSector + (Math.max(1, wave) - 1));
 }
 
-/** Effective DPS at `level` under `params` and `prestigeMultiplier`. */
-export function stageCombatDps<N>(E: Engine<N>, params: StageCombatParams, level: number, prestigeMultiplier: N): N {
+/** Effective tier multiplier at `totalLevel`, combining scalar `tierMultiplier` with the highest reached `tierMultipliers` step. */
+export function stageCombatTierMultiplier(params: StageCombatParams, totalLevel: number): number {
+  let mult = params.tierMultiplier;
+  const steps = params.tierMultipliers;
+  if (steps && steps.length > 0) {
+    let bestMin = -1;
+    let bestStepMult = 1;
+    for (const step of steps) {
+      if (step.minLevel <= totalLevel && step.minLevel >= bestMin) {
+        bestMin = step.minLevel;
+        bestStepMult = step.multiplier;
+      }
+    }
+    if (bestMin >= 0) {
+      mult *= bestStepMult;
+    }
+  }
+  return mult;
+}
+
+/** Effective DPS at `level` (plus optional `moduleLevels`) under `params` and `prestigeMultiplier`. */
+export function stageCombatDps<N>(
+  E: Engine<N>,
+  params: StageCombatParams,
+  level: number,
+  prestigeMultiplier: N,
+  moduleLevels?: Readonly<Record<string, number>>,
+): N {
   const base = positiveAmountOf(E, params.dps.base, STAGE_COMBAT_MODEL_ID, "dps.base");
-  const scaled = E.mulN(base, geometricPower(E, params.dps.perLevelGrowth, Math.max(0, level)));
-  const tiered = E.mul(scaled, params.tierMultiplier);
+  let raw = E.mulN(base, geometricPower(E, params.dps.perLevelGrowth, Math.max(0, level)));
+  let totalLevel = Math.max(0, level);
+  if (params.modules && params.modules.length > 0 && moduleLevels) {
+    for (const mod of params.modules) {
+      const ml = countOf(moduleLevels[mod.id]);
+      if (ml > 0) {
+        totalLevel = safeCount(totalLevel + ml);
+        const modBase = amountOf(E, mod.dpsBase, STAGE_COMBAT_MODEL_ID, `modules.${mod.id}.dpsBase`);
+        if (E.absLog10(modBase) !== Number.NEGATIVE_INFINITY) {
+          const modDps = E.mulN(modBase, geometricPower(E, mod.dpsGrowth, ml - 1));
+          raw = E.add(raw, modDps);
+        }
+      }
+    }
+  }
+  const tiered = E.mul(raw, stageCombatTierMultiplier(params, totalLevel));
   return finiteAmount(E, E.mulN(tiered, prestigeMultiplier), STAGE_COMBAT_MODEL_ID, "dps");
+}
+
+function modulePrice<N>(E: Engine<N>, mod: StageCombatModule, fromLevel: number, count: number): N {
+  if (count <= 0) return E.zero();
+  const base = positiveAmountOf(E, mod.costBase, STAGE_COMBAT_MODEL_ID, `modules.${mod.id}.costBase`);
+  const start = E.mulN(base, geometricPower(E, mod.costGrowth, fromLevel));
+  if (mod.costGrowth === 1) {
+    return finiteAmount(E, E.mul(start, count), STAGE_COMBAT_MODEL_ID, `modules.${mod.id}.cost`);
+  }
+  const factor = E.div(E.sub(geometricPower(E, mod.costGrowth, count), E.from(1)), mod.costGrowth - 1);
+  return finiteAmount(E, E.mulN(start, factor), STAGE_COMBAT_MODEL_ID, `modules.${mod.id}.cost`);
 }
 
 /** Total HP of `(sector, wave)`, including `boss.hpMultiplier` on the boss wave. */
@@ -200,6 +297,61 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
   const p = parseStageCombatParams(rawParams);
   const core = createGeneratorCore(STAGE_COMBAT_MODEL_ID, p.economy);
   const prestigeRules: PrestigeRules | undefined = p.prestige;
+  const modules: readonly StageCombatModule[] = p.modules ?? [];
+
+  const moduleLevelOf = (state: SimState<N, U, Vars>, moduleId: string): number => {
+    const map = (state.vars as StageCombatVars | undefined)?.moduleLevels;
+    return map ? countOf(map[moduleId]) : 0;
+  };
+
+  const modulesInvestedValue = (E: Engine<N>, state: SimState<N, U, Vars>): N => {
+    if (modules.length === 0) return E.zero();
+    let total = E.zero();
+    for (const mod of modules) {
+      const ml = moduleLevelOf(state, mod.id);
+      if (ml > 0) {
+        total = E.add(total, modulePrice(E, mod, 0, ml));
+      }
+    }
+    return finiteAmount(E, total, STAGE_COMBAT_MODEL_ID, "modules.investedValue");
+  };
+
+  const moduleBuyAction = (ctx: SimContext<N, U, Vars>, mod: StageCombatModule): Action<N, U, Vars> => ({
+    id: `buy.${mod.id}`,
+    kind: "buy",
+    label: mod.name ? `Upgrade ${mod.name}` : `Upgrade ${mod.id}`,
+    canApply: (_ctx, state) => {
+      const sector = positiveIntOr((state.vars as StageCombatVars | undefined)?.sector, 1);
+      if (sector < mod.unlockSector) return false;
+      const cur = moduleLevelOf(state, mod.id);
+      if (mod.maxLevel !== undefined && cur >= mod.maxLevel) return false;
+      const price = modulePrice(ctx.E, mod, cur, 1);
+      return ctx.E.cmp(state.wallet.money.amount, price) >= 0;
+    },
+    cost: (_ctx, state, bulk = 1) => {
+      const sector = positiveIntOr((state.vars as StageCombatVars | undefined)?.sector, 1);
+      if (sector < mod.unlockSector) return null;
+      const cur = moduleLevelOf(state, mod.id);
+      const n = Math.max(1, Math.floor(bulk));
+      if (mod.maxLevel !== undefined && cur + n > mod.maxLevel) return null;
+      return { unit: ctx.unit, amount: modulePrice(ctx.E, mod, cur, n) };
+    },
+    apply: (_ctx, state, bulk = 1) => {
+      const cur = moduleLevelOf(state, mod.id);
+      const n = Math.max(1, Math.floor(bulk));
+      const prevMap = ((state.vars as StageCombatVars | undefined)?.moduleLevels ?? {}) as Record<string, number>;
+      return {
+        ...state,
+        vars: {
+          ...(state.vars ?? {}),
+          moduleLevels: {
+            ...prevMap,
+            [mod.id]: safeCount(cur + n),
+          },
+        } as Vars,
+      };
+    },
+  });
 
   const runStartOf = (state: SimState<N, U, Vars>): number => {
     const raw = Number((state.vars as StageCombatVars | undefined)?.runStartT ?? 0);
@@ -214,7 +366,13 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
   const runWorth = (ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>): N => {
     const kept = keptOf(state);
     const bought = core.price(ctx.E, kept, core.levelOf(state) - kept);
-    return finiteAmount(ctx.E, ctx.E.add(state.wallet.money.amount, bought), STAGE_COMBAT_MODEL_ID, "netWorth");
+    const modInvested = modulesInvestedValue(ctx.E, state);
+    return finiteAmount(
+      ctx.E,
+      ctx.E.add(ctx.E.add(state.wallet.money.amount, bought), modInvested),
+      STAGE_COMBAT_MODEL_ID,
+      "netWorth",
+    );
   };
 
   const gainAt = (ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>, rules: PrestigeRules): N =>
@@ -235,7 +393,12 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
     const starter = amountOf(E, rules.starterCash, STAGE_COMBAT_MODEL_ID, "prestige.starterCash");
     const kept = Math.min(rules.keepLevels, core.levelOf(state));
     const nextPoints = finiteAmount(E, E.add(state.prestige.points, gained), STAGE_COMBAT_MODEL_ID, "prestige points");
-    const { enemyHpRemaining: _hp, bossTimerRemaining: _timer, ...restVars } = (state.vars ?? {}) as StageCombatVars;
+    const {
+      enemyHpRemaining: _hp,
+      bossTimerRemaining: _timer,
+      moduleLevels: _modLevels,
+      ...restVars
+    } = (state.vars ?? {}) as StageCombatVars;
     const nextVars: StageCombatVars = {
       ...restVars,
       level: kept,
@@ -313,7 +476,7 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
           ? nonNegativeNumberOr(rawVars.bossTimerRemaining, p.sector.boss.timerSec)
           : undefined;
 
-      const dps = stageCombatDps(E, p, level, state.prestige.multiplier);
+      const dps = stageCombatDps(E, p, level, state.prestige.multiplier, rawVars.moduleLevels);
       const dpsPositive = E.absLog10(dps) !== Number.NEGATIVE_INFINITY;
       const startSector = sector;
       const flat = p.sector.enemyHpGrowth === 1 && p.sector.rewardGrowth === 1 && p.sector.boss.hpMultiplier === 1;
@@ -460,13 +623,20 @@ export function createStageCombatModel<N, U extends string, Vars extends StageCo
     },
 
     actions(ctx: SimContext<N, U, Vars>) {
-      return prestigeRules ? [core.buyAction(ctx), resetAction(ctx, prestigeRules)] : [core.buyAction(ctx)];
+      const list: Action<N, U, Vars>[] = [core.buyAction(ctx)];
+      for (const mod of modules) {
+        list.push(moduleBuyAction(ctx, mod));
+      }
+      if (prestigeRules) {
+        list.push(resetAction(ctx, prestigeRules));
+      }
+      return list;
     },
 
     ...(prestigeSpec ? { prestige: prestigeSpec } : {}),
 
     netWorth(ctx: SimContext<N, U, Vars>, state: SimState<N, U, Vars>) {
-      const invested = core.investedValue(ctx.E, core.levelOf(state));
+      const invested = ctx.E.add(core.investedValue(ctx.E, core.levelOf(state)), modulesInvestedValue(ctx.E, state));
       return {
         unit: ctx.unit,
         amount: finiteAmount(ctx.E, ctx.E.add(state.wallet.money.amount, invested), STAGE_COMBAT_MODEL_ID, "netWorth"),

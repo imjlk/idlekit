@@ -277,6 +277,78 @@
       "type": "number",
       "exclusiveMinimum": 0
     },
+    "tierMultipliers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "minLevel": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "multiplier": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "minLevel",
+          "multiplier"
+        ]
+      }
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "costBase": {
+            "type": "string",
+            "pattern": "^\\s*[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\s*$"
+          },
+          "costGrowth": {
+            "default": 1.15,
+            "type": "number",
+            "minimum": 1
+          },
+          "dpsBase": {
+            "default": "0",
+            "type": "string",
+            "pattern": "^\\s*[+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?\\s*$"
+          },
+          "dpsGrowth": {
+            "default": 1.12,
+            "type": "number",
+            "minimum": 1
+          },
+          "maxLevel": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unlockSector": {
+            "default": 1,
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "costBase"
+        ]
+      }
+    },
     "prestige": {
       "type": "object",
       "properties": {

@@ -1,19 +1,27 @@
 import { defineCommand, option } from "../runtime/command";
+import { resolve } from "path";
 import {
   DesignSpaceRejected,
   searchParameters,
+  toBalanceCheckError,
   validateScenarioV1,
+  type BalanceCheckDocumentV1,
+  type BalanceCheckReportV1,
   type ParameterSearchResultV1,
   type ScenarioV1,
 } from "@idlekit/core";
 import { z } from "zod";
 import { loadRegistriesFromFlags, pluginOptions } from "./_shared/plugin";
-import { scenarioInvalidError, usageError } from "../errors";
-import { buildOutputMeta } from "../io/outputMeta";
+import { cliError, scenarioInvalidError, usageError } from "../errors";
+import { buildOutputMeta, hashContent } from "../io/outputMeta";
 import { readScenarioFile } from "../io/readScenario";
-import { resolveScenarioOutputs, writeOutput } from "../io/writeOutput";
-import { writeTextFile } from "../runtime/bun";
+import { assertOutputNotInput, resolveScenarioOutputs, writeOutput } from "../io/writeOutput";
+import { readTextFile, writeTextFile } from "../runtime/bun";
 import { resolveEffectiveEngine } from "../lib/runConfiguration";
+import { CLI_VERSION } from "../cliMeta";
+import { buildEngineParams } from "../integration/engineParams";
+import { DEFAULT_TS_CONST_NAME, emitEngineFile } from "../integration/emitters";
+import { evaluateScenarioLiveBalanceChecks, loadBalanceCheckRequest } from "../lib/liveBalanceChecks";
 import {
   assertDesignParameterPaths,
   createDesignEvaluator,
@@ -37,6 +45,11 @@ export type OptimizeOutput = Readonly<{
   failedCandidates: number;
   firstError: string | null;
   hints: readonly string[];
+  balanceChecks?: BalanceCheckDocumentV1;
+  artifacts?: Readonly<{
+    scenarioPath?: string;
+    tsExportPath?: string;
+  }>;
 }>;
 
 export function optimizeHints(output: Omit<OptimizeOutput, "hints">): string[] {
@@ -125,6 +138,24 @@ export default defineCommand({
       description: "Execution engine. Default number. scenario.engine is metadata. breakInfinity is explicit. breakEternity is unsupported.",
     }),
     "write-best": option(z.string().optional(), { description: "Write the scenario patched with the best values to this path" }),
+    "out-scenario": option(z.string().optional(), {
+      description: "Write the validated scenario patched with the best values to this path",
+    }),
+    checks: option(z.string().optional(), {
+      description: "Optional balance checks file (supports live method=metric binding) evaluated on the winning scenario",
+    }),
+    "fail-on": option(z.string().default("error"), {
+      description: "Balance verdicts that fail the process when --checks is set: error, warn, inconclusive, unsupported.",
+    }),
+    "export-ts": option(z.string().optional(), {
+      description: "Optional path to emit a strict TypeScript engine module for the winning scenario",
+    }),
+    tables: option(z.string().optional(), {
+      description: "Optional custom design tables JSON file to bundle with --export-ts",
+    }),
+    "ts-name": option(z.string().min(1).default(DEFAULT_TS_CONST_NAME), {
+      description: `Exported TypeScript constant name for --export-ts (default: ${DEFAULT_TS_CONST_NAME})`,
+    }),
     out: option(z.string().optional(), { description: "Output path" }),
     format: option(z.enum(["json", "md"]).default("json"), { description: "Output format" }),
   },
@@ -139,9 +170,30 @@ export default defineCommand({
     if (!valid.ok || !valid.scenario) throw scenarioInvalidError(valid.issues);
     const spec = await readDesignStudySpec(flags.spec);
     assertDesignParameterPaths(valid.scenario, spec);
+    if (flags["write-best"] && flags["out-scenario"]) {
+      throw usageError("Pass either --out-scenario or --write-best, not both");
+    }
+    const scenarioTargetFlag = flags["out-scenario"] ?? flags["write-best"];
+    const balanceSpec = flags.checks ? await loadBalanceCheckRequest(flags.checks, flags["fail-on"]) : null;
+    let tables: unknown;
+    if (flags.tables) {
+      const tablesAbs = resolve(process.cwd(), flags.tables);
+      const rawTables = await readTextFile(tablesAbs).catch((error) => {
+        throw cliError("CLI_USAGE", `Failed to read --tables file ${tablesAbs}: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      try {
+        tables = JSON.parse(rawTables);
+      } catch (error) {
+        throw cliError("CLI_USAGE", `Invalid JSON in --tables file ${tablesAbs}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    const protectedInputs = [scenarioPath, flags.spec, ...(flags.checks ? [flags.checks] : []), ...(flags.tables ? [flags.tables] : [])];
     const { scenarioOut: writeBest, reportOut } = await resolveScenarioOutputs(
-      flags["write-best"], flags.out, [scenarioPath, flags.spec],
+      scenarioTargetFlag, flags.out, protectedInputs,
     );
+    const tsExportAbs = flags["export-ts"]
+      ? await assertOutputNotInput(flags["export-ts"], { protectedInputs })
+      : undefined;
     const engine = resolveEffectiveEngine({ requested: flags.engine });
     const evaluate = createDesignEvaluator({
       scenario: valid.scenario,
@@ -187,15 +239,72 @@ export default defineCommand({
       failedCandidates: failed.length,
       firstError: failed.find((entry) => entry.error)?.error ?? null,
     };
-    const output: OptimizeOutput = { ...partial, hints: optimizeHints(partial) };
-    if (writeBest && best) {
-      await writeTextFile(writeBest, `${JSON.stringify(patchScenario(input as ScenarioV1, best.values), null, 2)}\n`);
+    let patchedScenario: ScenarioV1 | undefined;
+    if (best) {
+      const candidateRaw = patchScenario(input as ScenarioV1, best.values);
+      const validatedBest = validateScenarioV1(candidateRaw, loaded.modelRegistry, loaded.strategyRegistry);
+      if (!validatedBest.ok || !validatedBest.scenario) {
+        throw scenarioInvalidError(validatedBest.issues);
+      }
+      patchedScenario = validatedBest.scenario;
     }
+
+    const writtenArtifacts: { scenarioPath?: string; tsExportPath?: string } = {};
+    if (writeBest && patchedScenario) {
+      await writeTextFile(writeBest, `${JSON.stringify(patchedScenario, null, 2)}\n`);
+      writtenArtifacts.scenarioPath = writeBest;
+    }
+
+    if (tsExportAbs && patchedScenario) {
+      const doc = buildEngineParams({
+        scenario: patchedScenario,
+        registry: loaded.modelRegistry,
+        scenarioHash: hashContent(patchedScenario),
+        cliVersion: CLI_VERSION,
+        levels: 50,
+      });
+      const tsBody = emitEngineFile({
+        doc,
+        target: "ts",
+        fileFormat: "ts",
+        tsConstName: flags["ts-name"],
+        tables,
+      });
+      await writeTextFile(tsExportAbs, tsBody);
+      writtenArtifacts.tsExportPath = tsExportAbs;
+    }
+
+    let balanceReport: BalanceCheckReportV1 | undefined;
+    if (balanceSpec && patchedScenario) {
+      balanceReport = evaluateScenarioLiveBalanceChecks({
+        scenario: patchedScenario,
+        modelRegistry: loaded.modelRegistry,
+        strategyRegistry: loaded.strategyRegistry,
+        pluginDigest: loaded.pluginDigest,
+        engineRequest: flags.engine,
+        seed: flags.seed,
+        request: balanceSpec.request,
+        failOn: balanceSpec.failOn,
+      });
+    }
+
+    const output: OptimizeOutput = {
+      ...partial,
+      hints: optimizeHints(partial),
+      ...(balanceReport
+        ? { balanceChecks: balanceReport.exitCode === 2 ? toBalanceCheckError(balanceReport) : balanceReport }
+        : {}),
+      ...(Object.keys(writtenArtifacts).length > 0 ? { artifacts: writtenArtifacts } : {}),
+    };
+
     await writeOutput({
       format: flags.format,
       outPath: reportOut,
       data: flags.format === "md" ? renderOptimizeMarkdown(scenarioPath, output) : output,
       meta: buildOutputMeta({ command: "optimize", scenarioPath, scenario: valid.scenario, seed: flags.seed, effectiveEngine: engine.effectiveId }),
     });
+    if (balanceReport?.exitCode === 2) {
+      process.exitCode = 2;
+    }
   },
 });
