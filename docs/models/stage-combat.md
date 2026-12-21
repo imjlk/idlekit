@@ -17,10 +17,11 @@ Params schema: [stage-combat.params.v1.schema.json](../schemas/models/stage-comb
   - `boss`: `{ wave, hpMultiplier, timerSec }` (must satisfy `boss.wave <= wavesPerSector`).
   - `onBossFail`: `{ kind: "soft-rewind", toWave }` (on boss timer expiry, rewinds to `toWave` within the current sector).
 - `tierMultiplier`: optional positive DPS multiplier (default `1`).
+- `prestige`: optional prestige rules block (`requirement`, `formula`, `multiplierPerPoint`, `multiplierMode`, `minRunSec`, `minGain`, `starterCash`, `keepLevels`). When omitted, no reset action is exposed; when provided, `stage-combat` exposes `prestige.reset` (kind `prestige`) and `Model.prestige`, resetting run wallet, level (above `keepLevels`), and combat progression (`sector`, `wave`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`) while accumulating prestige points and scaling DPS/rewards by `prestige.multiplier`.
 
 ## State variables (`vars`)
 
-- `level`, `sector`, `wave`, `enemyHpRemaining`, `bossTimerRemaining`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`.
+- `level`, `sector`, `wave`, `enemyHpRemaining`, `bossTimerRemaining`, `bossFails`, `rewinds`, `sectorsCleared`, `wavesCleared`, `runStartT`, `keptLevels`.
 
 Node.js and browser runtimes are not part of the v1 compatibility contract.
 

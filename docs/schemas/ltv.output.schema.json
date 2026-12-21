@@ -2,9 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "idlekit/ltv-output-v1",
   "type": "object",
-  "required": ["scenario", "horizons", "summary", "_meta"],
+  "required": [
+    "scenario",
+    "horizons",
+    "summary",
+    "_meta"
+  ],
   "properties": {
-    "scenario": { "type": "string" },
+    "scenario": {
+      "type": "string"
+    },
     "horizons": {
       "type": "array",
       "items": {
@@ -12,10 +19,40 @@
         "properties": {
           "sku": {
             "type": "object",
-            "required": ["currency", "blendedPayerArppu"],
+            "required": [
+              "currency",
+              "blendedPayerArppu"
+            ],
             "properties": {
-              "currency": { "type": "string" },
-              "blendedPayerArppu": { "type": "number", "minimum": 0 }
+              "currency": {
+                "type": "string"
+              },
+              "horizonDays": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "blendedPayerArppu": {
+                "type": "number",
+                "minimum": 0
+              },
+              "segments": {
+                "type": "array"
+              },
+              "skuMix": {
+                "type": "object",
+                "required": [
+                  "bySku",
+                  "byKind"
+                ],
+                "properties": {
+                  "bySku": {
+                    "type": "array"
+                  },
+                  "byKind": {
+                    "type": "array"
+                  }
+                }
+              }
             }
           }
         }
@@ -24,55 +61,150 @@
     "skuCatalog": {
       "type": "object",
       "description": "Payer report for the longest requested horizon, independent of scenario LTV per user.",
-      "required": ["currency", "horizonDays", "blendedPayerArppu", "contentHash", "segments", "gachaExpected"],
+      "required": [
+        "currency",
+        "horizonDays",
+        "blendedPayerArppu",
+        "contentHash",
+        "segments",
+        "gachaExpected"
+      ],
       "properties": {
-        "currency": { "type": "string" },
-        "horizonDays": { "type": "number", "exclusiveMinimum": 0 },
-        "blendedPayerArppu": { "type": "number", "minimum": 0 },
-        "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "segments": { "type": "array" },
-        "gachaExpected": { "type": "array" }
+        "currency": {
+          "type": "string"
+        },
+        "horizonDays": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "blendedPayerArppu": {
+          "type": "number",
+          "minimum": 0
+        },
+        "contentHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "segments": {
+          "type": "array"
+        },
+        "gachaExpected": {
+          "type": "array"
+        },
+        "skuMix": {
+          "type": "object",
+          "required": [
+            "bySku",
+            "byKind"
+          ],
+          "properties": {
+            "bySku": {
+              "type": "array"
+            },
+            "byKind": {
+              "type": "array"
+            }
+          }
+        }
       }
     },
-    "insights": { "type": "object" },
+    "insights": {
+      "type": "object"
+    },
     "summary": {
       "type": "object",
-      "required": ["at30m", "at90d"],
+      "required": [
+        "at30m",
+        "at90d"
+      ],
       "properties": {
-        "at30m": { "type": ["object", "null"] },
-        "at90d": { "type": ["object", "null"] }
+        "at30m": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "at90d": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
       }
     },
     "_meta": {
       "type": "object",
-      "required": ["command", "contractVersion", "schemaRef", "cliVersion", "gitSha", "scenarioHash", "pluginDigest"],
+      "required": [
+        "command",
+        "contractVersion",
+        "schemaRef",
+        "cliVersion",
+        "gitSha",
+        "scenarioHash",
+        "pluginDigest"
+      ],
       "properties": {
-        "command": { "const": "ltv" },
-        "contractVersion": { "type": "string" },
-        "schemaRef": { "const": "docs/schemas/ltv.output.schema.json" },
-        "cliVersion": { "type": "string" },
-        "gitSha": { "type": "string" },
-        "runId": { "type": "string" },
-        "seed": { "type": "number" },
-        "scenarioHash": { "type": "string" },
-        "effectiveRunHash": { "type": "string" },
-        "effectiveEngine": { "type": "string" },
+        "command": {
+          "const": "ltv"
+        },
+        "contractVersion": {
+          "type": "string"
+        },
+        "schemaRef": {
+          "const": "docs/schemas/ltv.output.schema.json"
+        },
+        "cliVersion": {
+          "type": "string"
+        },
+        "gitSha": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "scenarioHash": {
+          "type": "string"
+        },
+        "effectiveRunHash": {
+          "type": "string"
+        },
+        "effectiveEngine": {
+          "type": "string"
+        },
         "stageScope": {
           "type": "object",
           "additionalProperties": {
             "type": "object",
-            "required": ["strategy", "step", "fast", "session"],
+            "required": [
+              "strategy",
+              "step",
+              "fast",
+              "session"
+            ],
             "properties": {
-              "strategy": { "type": "boolean" },
-              "step": { "type": "boolean" },
-              "fast": { "type": "boolean" },
-              "session": { "type": "boolean" }
+              "strategy": {
+                "type": "boolean"
+              },
+              "step": {
+                "type": "boolean"
+              },
+              "fast": {
+                "type": "boolean"
+              },
+              "session": {
+                "type": "boolean"
+              }
             }
           }
         },
         "pluginDigest": {
           "type": "object",
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       }
     }

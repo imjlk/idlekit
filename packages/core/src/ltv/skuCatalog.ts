@@ -198,7 +198,7 @@ export type GachaExpectedReport = Readonly<{
   worstCaseCostTotal: number;
 }>;
 
-export type SkuCatalogReport = Readonly<{
+export type SkuCatalogHorizonReport = Readonly<{
   currency: string;
   horizonDays: number;
   blendedPayerArppu: number;
@@ -207,8 +207,12 @@ export type SkuCatalogReport = Readonly<{
     bySku: readonly SkuMixBySkuRow[];
     byKind: readonly SkuMixByKindRow[];
   }>;
-  gachaExpected: readonly GachaExpectedReport[];
 }>;
+
+export type SkuCatalogReport = SkuCatalogHorizonReport &
+  Readonly<{
+    gachaExpected: readonly GachaExpectedReport[];
+  }>;
 
 export function parseSkuCatalogV1(raw: unknown): SkuCatalogV1 {
   return skuCatalogV1Schema.parse(raw);

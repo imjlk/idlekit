@@ -4,11 +4,13 @@ import { compileScenario } from "../scenario/compile";
 import { createModelRegistry } from "../scenario/registry";
 import type { ScenarioV1 } from "../scenario/types";
 import { validateScenarioV1 } from "../scenario/validate";
+import { analyzePrestigeCycle } from "../sim/analysis/prestigeCycle";
 import { runScenario } from "../sim/simulator";
 import { createGreedyStrategy } from "../sim/strategy/greedy";
 import {
   builtinModelFactories,
   STAGE_COMBAT_MODEL_ID,
+  parseStageCombatParams,
   stageCombatDps,
   stageCombatWaveHp,
   type StageCombatParamsInput,
@@ -226,5 +228,108 @@ describe("stage-combat built-in model", () => {
     expect(flatRun(2, 1, { sector }).vars.bossFails).toBe(2);
     const skip = { ...sector, onBossFail: { toWave: 3 } };
     expect(validateScenarioV1(makeScenario({ sector: skip }, 2), registry).ok).toBe(false);
+  });
+
+  it("omits prestige action and spec when params.prestige is not configured", () => {
+    const compiled = compileScenario<number, string, StageCombatVars>({
+      E: createNumberEngine(),
+      scenario: makeScenario({}, 60),
+      registry,
+    });
+    expect(compiled.model.prestige).toBeUndefined();
+    expect(compiled.model.actions(compiled.ctx, compiled.initial).some((a) => a.kind === "prestige")).toBe(false);
+  });
+
+  it("supports prestige reset: resets run combat state, awards points, boosts DPS, and replays deterministically", () => {
+    const prestigeParams: StageCombatParamsInput = {
+      economy: {
+        idleIncome: "10",
+        baseIncome: "5",
+        growthRate: 1.1,
+        costBase: "20",
+        costGrowth: 1.15,
+      },
+      dps: { base: "15", perLevelGrowth: 1.1 },
+      sector: {
+        wavesPerSector: 5,
+        enemyHpBase: "30",
+        enemyHpGrowth: 1.2,
+        rewardBase: "40",
+        rewardGrowth: 1.15,
+        boss: { wave: 5, hpMultiplier: 3, timerSec: 20 },
+        onBossFail: { kind: "soft-rewind", toWave: 4 },
+      },
+      prestige: {
+        requirement: "500",
+        formula: { kind: "root", scale: 2, exponent: 0.5 },
+        multiplierPerPoint: 0.25,
+        multiplierMode: "additive",
+        minRunSec: 120,
+        minGain: 1,
+        starterCash: "50",
+        keepLevels: 2,
+      },
+    };
+
+    const scenario = makeScenario(prestigeParams, 300);
+    const compiled = compileScenario<number, string, StageCombatVars>({
+      E: createNumberEngine(),
+      scenario,
+      registry,
+    });
+    expect(compiled.model.prestige).toBeDefined();
+
+    const beforeReset = runScenario(compiled);
+    expect(beforeReset.end.vars.wavesCleared ?? 0).toBeGreaterThan(0);
+
+    const resetAction = compiled.model.actions(compiled.ctx, beforeReset.end).find((a) => a.kind === "prestige");
+    expect(resetAction).toBeDefined();
+    expect(resetAction!.id).toBe("prestige.reset");
+    // Before minRunSec, reset is gated
+    expect(resetAction!.canApply(compiled.ctx, compiled.initial)).toBe(false);
+    // At t=300 with netWorth >= 500, reset is available
+    expect(resetAction!.canApply(compiled.ctx, beforeReset.end)).toBe(true);
+
+    const parsedParams = parseStageCombatParams(prestigeParams);
+    const dpsBefore = stageCombatDps(compiled.ctx.E, parsedParams, 2, beforeReset.end.prestige.multiplier);
+
+    const afterReset = resetAction!.apply(compiled.ctx, beforeReset.end);
+    expect(afterReset.prestige.count).toBe(1);
+    expect(afterReset.prestige.points).toBeGreaterThanOrEqual(2);
+    expect(afterReset.prestige.multiplier).toBeGreaterThan(1);
+    expect(afterReset.wallet.money.amount).toBe(50);
+    expect(afterReset.vars.level).toBe(Math.min(2, beforeReset.end.vars.level ?? 0));
+    expect(afterReset.vars.sector).toBe(1);
+    expect(afterReset.vars.wave).toBe(1);
+    expect(afterReset.vars.wavesCleared).toBe(0);
+    expect(afterReset.vars.sectorsCleared).toBe(0);
+    expect(afterReset.vars.bossFails).toBe(0);
+    expect(afterReset.vars.rewinds).toBe(0);
+    expect(afterReset.vars.enemyHpRemaining).toBeUndefined();
+    expect(afterReset.vars.bossTimerRemaining).toBeUndefined();
+    expect(afterReset.vars.runStartT).toBe(beforeReset.end.t);
+
+    const dpsAfter = stageCombatDps(compiled.ctx.E, parsedParams, 2, afterReset.prestige.multiplier);
+    expect(dpsAfter).toBeGreaterThan(dpsBefore);
+
+    // Works with analyzePrestigeCycle and replays deterministically
+    const cycle1 = analyzePrestigeCycle({
+      scenario: compiled,
+      scan: { fromSec: 60, toSec: 240, stepSec: 60 },
+      horizonSec: 600,
+      cycles: 3,
+      objective: "pointsPerHour",
+    });
+    const cycle2 = analyzePrestigeCycle({
+      scenario: compiled,
+      scan: { fromSec: 60, toSec: 240, stepSec: 60 },
+      horizonSec: 600,
+      cycles: 3,
+      objective: "pointsPerHour",
+    });
+    expect(cycle1.diagnostic.code).toBe("OK");
+    expect(cycle1.best.intervalSec).toBeGreaterThanOrEqual(120);
+    expect(Number(cycle1.best.pointsPerHour)).toBeGreaterThan(0);
+    expect(cycle1).toEqual(cycle2);
   });
 });
