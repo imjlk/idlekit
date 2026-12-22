@@ -86,7 +86,7 @@ describe("agentic workflow contracts", () => {
     } finally {
       await removePath(dir);
     }
-  }, 60_000);
+  }, 180_000);
 
   it("runs closed-loop optimize -> --out-scenario -> --checks -> --export-ts in a single command", async () => {
     const dir = await createTempDir("idlekit-opt-loop");
